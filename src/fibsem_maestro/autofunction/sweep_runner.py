@@ -395,10 +395,14 @@ class SweepRunner:
         if limit is None or count < limit:
             return
 
-        message = (
-            f"The best value lay at the edge of the swept region in {count} "
-            "consecutive sweeps; the autofunction might not be converging"
-        )
+        if count > 1:
+            message = (
+                f"The best value lay at the edge of the swept region in {count} "
+                "consecutive sweeps; the autofunction might not be converging"
+            )
+        else:
+            message = "The best value lies at the edge of the swept region; the autofunction may be unconverged"
+
         if self._settings.stop_at_failure:
             raise AutofunctionNotConvergingError(message)
         self._ctx.text_logger.warning(

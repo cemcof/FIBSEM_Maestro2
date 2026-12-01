@@ -303,7 +303,7 @@ AutofunctionMode = Annotated[
 ]
 
 
-MaxEdgeSweeps = Annotated[int, Field(ge=2)] | None
+MaxEdgeSweeps = Annotated[int, Field(ge=1)] | None
 """Consecutive sweeps with the best value at the edge that make a run fail."""
 
 
@@ -338,7 +338,7 @@ class AutofunctionSettings(BaseSettings):
         default=3,
         description=(
             "Fail if the best value lies at the edge of the swept range in this many "
-            "sweeps in a row. If not checked, this is not tested."
+            "sweeps in a row. If not checked, this is not checked."
         ),
     )
     stop_at_failure: bool = Field(
