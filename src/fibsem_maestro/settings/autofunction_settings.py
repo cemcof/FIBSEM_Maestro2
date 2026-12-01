@@ -13,6 +13,12 @@ from fibsem_maestro.core.frequency import Every, Frequency
 from fibsem_maestro.imaging.imaging import Imaging
 from fibsem_maestro.settings.base_settings import BaseSettings
 from fibsem_maestro.settings.criterion_settings import CriterionSettings
+from fibsem_maestro.settings.dynamic_default import (
+    DefaultContext,
+    DynamicDefault,
+    properties_missing,
+    properties_not_collected,
+)
 from fibsem_maestro.settings.form_utils import (
     AcquisitionOffset,
     BeamSource,
@@ -73,7 +79,71 @@ class BasicMode(BaseSettings):
     )
 
 
+LINE_MODE_MIN_LINES_PER_VALUE = 20
+"""Fewest lines a line-mode sweep may scan per value; single lines are too noisy."""
+
+LINE_MODE_DEFAULT_FILL = 0.8
+"""Share of the scanned lines a line-mode sweep fills by default."""
+
+LINE_MODE_MAX_FILL = 0.9
+"""Largest share of the scanned lines a line-mode sweep may plan to fill."""
+
+
+def _scanned_lines(mode: LineMode, context: DefaultContext) -> int | None:
+    """Lines of the stored resolution within the mode's scanning area; None if unknown."""
+    props = context.beam_properties()
+    if props is None or props.resolution is None:
+        return None
+    height = mode.scanning_area[0].height if mode.scanning_area else 1.0
+    return round(props.resolution.height * height)
+
+
+def _sweep_values(mode: LineMode, context: DefaultContext) -> int | None:
+    """Values one sweep of the mode scans, over all its cycles; None if unknown."""
+    # imported here: the autofunction package imports these settings
+    from fibsem_maestro.autofunction.sweeping import values_per_sweep
+
+    return values_per_sweep(mode.sweeping, context)
+
+
+def _default_lines_per_value(mode: LineMode, context: DefaultContext) -> int | None:
+    """`LINE_MODE_DEFAULT_FILL` of the scanned lines, shared by the sweep's values."""
+    lines, values = _scanned_lines(mode, context), _sweep_values(mode, context)
+    if lines is None or not values:
+        return None
+    per_value = int(LINE_MODE_DEFAULT_FILL * lines / values)
+    return per_value if per_value >= LINE_MODE_MIN_LINES_PER_VALUE else None
+
+
+def _no_default_lines_per_value(mode: LineMode, context: DefaultContext) -> str:
+    """Why the lines per value cannot be computed: no resolution, no sweep, or too few lines."""
+    props = context.beam_properties()
+    if props is None:
+        return properties_missing("resolution", "a number of lines")
+    if props.resolution is None:
+        return properties_not_collected(
+            "resolution", "'resolution'", "a number of lines"
+        )
+    values = _sweep_values(mode, context)
+    if not values:
+        return "The number of sweep values is not known until the sweep range is."
+    return (
+        f"The {_scanned_lines(mode, context)} scanned lines give fewer than "
+        f"{LINE_MODE_MIN_LINES_PER_VALUE} lines to each of the {values} sweep values; "
+        "scan more lines or sweep fewer values."
+    )
+
+
 class LineMode(BaseSettings):
+    """
+    Sweeps while one frame is scanned; each scanned line is scored for the value it was scanned at.
+
+    The values follow each other with no pause in the scan. Which lines belong
+    to which value is read from the frame: the beam is blanked when the scan
+    starts and before it stops, and the dark bands at both ends give the time
+    of every line.
+    """
+
     type: Literal["line"] = Field(
         default="line", description="Perform the sweep while acquiring a single frame."
     )
@@ -97,27 +167,16 @@ class LineMode(BaseSettings):
         default_factory=CriterionSettings,
         description="Setting for criterion to be used.",
     )
-    lines_per_sweep: Annotated[int, Field(gt=0)] = Field(
-        default=5, description="Number of lines scanned per one sweep value."
-    )
-    pre_imaging_delay: Annotated[float, Field(ge=0.0), FieldUnit(suffix="s")] = Field(
-        default=0.0,
-        description="Delay before acquisition of the first section in scanning sweep.",
-    )
-    line_time_correction_factor: Annotated[float, Field(gt=0.0)] = Field(
-        default=1.0, description="Correction factor applied to estimated line time."
-    )
-    forbidden_stripe_indices: list[int] = Field(
-        default_factory=list,
-        description="Indices of stripes which should be excluded from the analysis.",
-    )
-    stripe_separator_threshold: Annotated[int, Field(gt=0)] = Field(
-        default=10,
-        description="Maximal average intensity of separator rows.",
-    )
-    minimal_stripe_width: Annotated[int, Field(gt=0)] = Field(
-        default=5,
-        description="Minimum distance (in rows) between two separator rows required to consider the region a valid stripe.",
+    lines_per_value: Annotated[
+        Annotated[int, Field(ge=LINE_MODE_MIN_LINES_PER_VALUE)] | None,
+        DynamicDefault(
+            _default_lines_per_value,
+            _no_default_lines_per_value,
+            "the scanned lines of the stored resolution and the number of sweep values",
+        ),
+    ] = Field(
+        default=None,
+        description="Lines scanned at each swept value. By default the sweep fills most of the scanned area.",
     )
 
 

@@ -15,6 +15,7 @@ from fibsem_maestro.autofunction.autofunction_context import AutofunctionContext
 from fibsem_maestro.autofunction.edge_streak import same_direction
 from fibsem_maestro.autofunction.error import AutofunctionNotConvergingError
 from fibsem_maestro.autofunction.jobs_manager import JobsManager
+from fibsem_maestro.autofunction.line_scan import LineTimes
 from fibsem_maestro.autofunction.sweep_space import sweep_attributes
 from fibsem_maestro.autofunction.sweeping import Sweeping
 from fibsem_maestro.core.beam_type import BeamType
@@ -109,6 +110,8 @@ class SweepRunner:
         self._sweeps_done = 0
         # direction of the edge the best value last reached
         self._last_direction: SweepDirection | None = None
+        # line times measured by line-mode sweeps; kept when the settings change
+        self._line_times = LineTimes()
 
         self.rebuild(beam_type)
 
@@ -140,6 +143,7 @@ class SweepRunner:
             self._settings,
             self._ctx,
             self._defaults,
+            self._line_times,
         )
 
     @property
@@ -460,7 +464,7 @@ class SweepRunner:
         self, results: list[AutofunctionResult], line_focus_name: str
     ) -> None:
         """
-        Log the line focus image with per-line sharpness overlaid as a polyline.
+        Log the line focus image with the per-line sharpness and where each value starts.
 
         Args:
             results: Autofunction results collected during the sweep, one per line.
@@ -490,17 +494,36 @@ class SweepRunner:
             return
 
         width = image.shape[1]
+        # where the next sweep value starts
+        boundaries = [
+            line
+            for previous, current, line in zip(
+                sorted_results, sorted_results[1:], line_indices[1:]
+            )
+            if current.sweep.index != previous.sweep.index
+        ]
+
         self._ctx.image_logger.save_image(
             filename=f"{line_focus_name}_line_focus.png",
             img=image,
             overlays=[
+                *(
+                    PolylineOverlay(
+                        points=[
+                            PixelPoint(x=0, y=line),
+                            PixelPoint(x=width - 1, y=line),
+                        ],
+                        color="cyan",
+                    )
+                    for line in boundaries
+                ),
                 PolylineOverlay(
                     points=[
                         PixelPoint(x=int(f * width), y=line_idx)
                         for f, line_idx in zip(fractions, line_indices)
                     ],
                     color="red",
-                )
+                ),
             ],
             title="Line focus plot",
         )

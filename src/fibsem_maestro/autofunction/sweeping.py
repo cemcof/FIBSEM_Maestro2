@@ -8,6 +8,7 @@ from fibsem_maestro.autofunction import SWEEPING_STRATEGIES
 from fibsem_maestro.autofunction.sweep_space import (
     SweepSpace,
     make_sweep_space,
+    preview_sweep_space,
     sweep_attributes,
 )
 from fibsem_maestro.autofunction.sweep_step import SweepPoint, SweepStep
@@ -181,3 +182,32 @@ class Sweeping:
                 )
                 continue
             yield value
+
+
+def values_per_sweep(
+    settings: SweepingSettings, defaults: DefaultContext
+) -> int | None:
+    """
+    Count the values one sweep measures, over all its cycles.
+
+    Values outside the beam's limits, which a sweep skips, are counted too.
+
+    Args:
+        settings: One- or two-dimensional sweeping settings.
+        defaults: What a range following its default is computed from.
+
+    Returns:
+        The number of values, or None if the range follows a default that
+        cannot be computed now.
+    """
+    space = preview_sweep_space(settings, defaults)
+    if space is None:
+        return None
+
+    strategy = SWEEPING_STRATEGIES.get(settings.strategy.type)(settings.strategy)
+    # the count does not depend on where the sweep starts
+    base = tuple(0.0 for _ in space.attributes)
+    return sum(
+        len(strategy.generate(space, base, repetition))
+        for repetition in range(settings.cycles)
+    )

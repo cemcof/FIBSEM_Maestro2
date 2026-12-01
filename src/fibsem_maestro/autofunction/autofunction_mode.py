@@ -6,18 +6,22 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
-from itertools import groupby
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
 from fibsem_maestro.autofunction.error import AutofunctionError
+from fibsem_maestro.autofunction.line_scan import (
+    LineScanError,
+    LineScanTiming,
+    ScanKey,
+    assign_lines,
+    nominal_line_time_ms,
+)
 from fibsem_maestro.autofunction.result import AutofunctionResult
 from fibsem_maestro.autofunction.sweep_step import SweepStep
 from fibsem_maestro.core.beam_shift import BeamShift
-from fibsem_maestro.core.image_tools import get_stripes
 from fibsem_maestro.core.registry import Registry
 from fibsem_maestro.settings.autofunction_settings import (
+    LINE_MODE_MAX_FILL,
     AutoscriptAutoFocus,
     AutoscriptAutoFocusMethod,
     AutoscriptAutoLensAlignment,
@@ -29,6 +33,7 @@ from fibsem_maestro.settings.autofunction_settings import (
 )
 from fibsem_maestro.settings.autofunction_settings import BasicMode as BasicModeSettings
 from fibsem_maestro.settings.autofunction_settings import LineMode as LineModeSettings
+from fibsem_maestro.settings.dynamic_default import required_value
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -131,6 +136,20 @@ class BasicMode(AutofunctionMode):
 
 @AUTOFUNCTION_MODES.register("line")
 class LineMode(AutofunctionMode):
+    """
+    Autofunction mode that sweeps while a single frame is scanned.
+
+    The first value is set while the beam is blanked; the scan starts, the
+    beam is unblanked, and each further value is set once the previous one
+    has had its lines. The beam is blanked again before the scan stops. Each
+    line of the frame is then scored for the value it was scanned at, which
+    is read from the frame and the times of the calls (`line_scan`).
+
+    The number of lines per value follows `lines_per_value`. The waits are
+    planned with the line time measured by the last sweep with the same
+    imaging settings, or with the nominal line time, which is never too long.
+    """
+
     def execute(
         self,
         ctx: AutofunctionContext,
@@ -149,217 +168,134 @@ class LineMode(AutofunctionMode):
         assert isinstance(mode, LineModeSettings)
 
         with ctx.microscope.add_temporary_beam_shift(BeamShift(x=mode.delta_x, y=0.0)):
-            line_time = self._estimate_line_time(ctx)  # in ns
-
-            # generate sweep steps once so both acquisition and processing see the same steps
-            sweep_steps = list(sweeping.sweep())
-
-            self._variable_sweeping_during_scan(ctx, line_time, sweep_steps)
-
-            # outside a reduced scanning area the frame holds stale content
-            line_focus_image = ctx.microscope.beam.get_image(crop_to_scanning_area=True)
-            ctx.line_focus_image = line_focus_image
-            self._process_image(ctx, jobs, line_focus_image, sweep_steps)
-
-        yield from ()
-
-    def _estimate_line_time(self, ctx: AutofunctionContext) -> float:
-        """
-        Estimate the time required to scan a single line.
-
-        Args:
-            ctx: Shared execution environment providing access to the microscope
-                and beam parameters.
-
-        Returns:
-            Estimated line scan time in nanoseconds with line time correction factor applied.
-        """
-        mode = ctx.settings.mode
-        assert isinstance(mode, LineModeSettings)
-        dwell_time = ctx.microscope.beam.dwell_time
-        line_integration = ctx.microscope.beam.line_integration
-        resolution = ctx.microscope.beam.resolution
-        scanning_area = ctx.microscope.beam.scanning_area
-        correction_factor = mode.line_time_correction_factor
-
-        estimated_line_time = (
-            # time spent per pixel
-            dwell_time
-            # length of the full row in pixels
-            * resolution.width
-            # portion of the line actually scanned
-            * scanning_area.width
-            # number of times each row is scanned
-            * line_integration
-            # user-defined factor accounting for microscope delays
-            * correction_factor
-        )
-
-        ctx.ctx.text_logger.debug(f"Estimated line time: {estimated_line_time} ns")
-
-        return estimated_line_time
-
-    def _variable_sweeping_during_scan(
-        self,
-        ctx: AutofunctionContext,
-        line_time: float,
-        sweep_steps: list[SweepStep],
-    ) -> None:
-        """
-        Sweep the target beam attribute while an image is being acquired line by line.
-
-        Starts a continuous acquisition and iterates over sweep cycles (repetitions).
-        Before each cycle, the beam is blanked for `lines_per_sweep` lines to create
-        a dark separator band. The beam is then unblanked and the target attribute is
-        set to each sweep step value in turn, holding for `lines_per_sweep` lines at
-        each value.
-
-        The resulting image has the following structure:
-
-        .. code-block:: text
-
-            [dark separator]
-            [lines at step 0]   <- first repetition
-            [lines at step 1]
-            ...
-            [lines at step N]
-            [dark separator]
-            [lines at step 0]   <- second repetition
-            ...
-
-        Each group of lines between two dark separators forms one stripe, corresponding
-        to one sweep cycle. Within a stripe, each contiguous block of `lines_per_sweep`
-        rows corresponds to one sweep step value, and is later matched to its sweep step
-        by index in `_process_image`.
-
-        At the start of the first cycle, an optional `pre_imaging_delay` is applied
-        while the beam is blanked, to allow the system to stabilise before scanning begins.
-
-        Args:
-            ctx: Shared execution environment providing access to the microscope,
-                sweeping controller, and logger.
-            line_time: Estimated time to scan a single line in nanoseconds, used to
-                compute the hold duration per sweep step.
-            sweep_steps: Pre-generated list of sweep steps, shared with
-                `_process_image` to ensure consistency.
-        """
-        mode = ctx.settings.mode
-        assert isinstance(mode, LineModeSettings)
-        assert ctx.sweeping is not None
-
-        pre_delay = mode.pre_imaging_delay  # in s
-        hold = mode.lines_per_sweep * line_time * 1e-9  # in s
-        ctx.ctx.text_logger.debug(f"Hold time per sweep value: {hold} s")
-
-        ctx.microscope.beam.start_acquisition()
-        try:
-            # group consecutive sweep steps by repetition index so that each
-            # cycle produces one stripe in the acquired image
-            for repetition, steps in groupby(sweep_steps, key=lambda x: x.repetition):
-                ctx.ctx.text_logger.info(f"Line sweep cycle {repetition + 1}.")
-
-                # blank to create a dark separator band between the stripes
-                with ctx.microscope.beam.total_blanked():
-                    if repetition == 0 and pre_delay > 0:
-                        time.sleep(pre_delay)
-                    time.sleep(hold)
-
-                # acquire part of the stripe with each sweep value
-                for sweep in steps:
-                    ctx.sweeping.set_attribute_value(sweep.value)
-                    time.sleep(hold)
-
-            # create a final dark separator band
-            with ctx.microscope.beam.total_blanked():
-                time.sleep(hold)
-
-        finally:
-            ctx.microscope.beam.stop_acquisition()
-
-    def _process_image(
-        self,
-        ctx: AutofunctionContext,
-        jobs: JobsManager,
-        image: Image,
-        sweep_steps: list[SweepStep],
-    ) -> None:
-        """
-        Extract per-line sharpness jobs from the acquired image.
-
-        Identifies horizontal stripes in the image using dark separator rows
-        produced by blanking during acquisition. Each stripe corresponds to one
-        sweep cycle (repetition). Within each stripe, the rows are split into
-        equal sub-groups - one per sweep step in that repetition. Each line
-        within a sub-group is evaluated independently, producing multiple
-        sharpness measurements per sweep step value.
-
-        Stripes listed in `forbidden_stripe_indices` are skipped entirely.
-
-        Args:
-            ctx: Shared execution environment providing access to settings
-                and the logger.
-            jobs: Job manager to which sharpness evaluation callables are
-                submitted for asynchronous execution.
-            image: The full image acquired during the sweep, containing
-                horizontal stripes separated by dark bands.
-            sweep_steps: Pre-generated list of sweep steps, shared with
-                `_variable_sweeping_during_scan` to ensure consistency.
-        """
-        mode = ctx.settings.mode
-        assert isinstance(mode, LineModeSettings)
-
-        forbidden_stripes = mode.forbidden_stripe_indices
-        separator_threshold = mode.stripe_separator_threshold
-        min_stripe_width = mode.minimal_stripe_width
-
-        # convert the image to 8-bit for stripe detection
-        img_8bit = image.to_8bit()
-
-        # identify stripes from the image;
-        # each stripe corresponds to one sweeping repetition
-        stripes = [
-            stripe
-            for stripe in get_stripes(img_8bit, separator_threshold, min_stripe_width)
-            if len(stripe) > 0
-        ]
-
-        cycles = len({step.repetition for step in sweep_steps})
-        if len(stripes) != cycles:
-            raise AutofunctionError(
-                f"Expected {cycles} stripe(s) in the line-focus frame, found "
-                f"{len(stripes)}. Check the separator threshold, the minimal "
-                "stripe width and whether the sweep fits into the scanned rows."
+            beam = ctx.microscope.beam
+            area = beam.scanning_area
+            rows = round(beam.resolution.height * area.height)
+            key = ScanKey(
+                beam.dwell_time,
+                round(beam.resolution.width * area.width),
+                beam.line_integration,
+            )
+            nominal_ms = nominal_line_time_ms(
+                key.dwell_time_ns, key.columns, key.line_integration
             )
 
-        # group sweep steps by repetition to match against stripes
-        sweep_groups = groupby(sweep_steps, key=lambda step: step.repetition)
+            # generated once, so acquisition and scoring see the same steps
+            steps = list(sweeping.sweep())
+            per_value = required_value(mode, "lines_per_value", ctx.defaults)
+            _check_fit(len(steps), per_value, rows)
 
-        for stripe, (rep, steps_iter) in zip(stripes, sweep_groups):
-            if rep in forbidden_stripes:
-                continue
+            planned_ms = ctx.line_times.planned_ms(key)
+            ctx.ctx.text_logger.debug(
+                f"Line sweep of {len(steps)} values, {per_value} lines each, "
+                f"in {rows} scanned lines (planned with {planned_ms:.4g} ms per line)."
+            )
+            image, timing = self._scan(ctx, steps, per_value * planned_ms / 1000.0)
 
-            steps = list(steps_iter)
+        ctx.line_focus_image = image
+        assignment = assign_lines(image, timing, nominal_ms, FINAL_DARK_S)
+        ctx.line_times.remember(key, assignment.line_time_ms)
+        ctx.ctx.text_logger.debug(
+            f"Line sweep scanned {assignment.line_time_ms:.4g} ms per line "
+            f"(nominal {nominal_ms:.4g} ms); lines per value: {assignment.counts}."
+        )
 
-            # split lines of one stripe into equal sub-groups
-            # each group then corresponds to one value of the sweep variable
-            sub_bins = np.array_split(stripe, len(steps))
-
-            # submit a sharpness job for each line within each sub-bin
-            # associating all lines in the sub-bin with their corresponding sweep step
-            for step, sub_bin in zip(steps, sub_bins):
-                for line_index in sub_bin:
-                    image_line = image[line_index, :]
-
-                    # create a new SweepStep containing row index
-                    step_with_line_index = SweepStep(
+        for row, value in assignment.lines:
+            step = steps[value]
+            jobs.submit(
+                ctx.make_sharpness_job(
+                    image[row, :],
+                    SweepStep(
                         repetition=step.repetition,
                         value=step.value,
                         index=step.index,
-                        line_index=int(line_index),
-                    )
-                    jobs.submit(
-                        ctx.make_sharpness_job(image_line, step_with_line_index)
-                    )
+                        line_index=row,
+                    ),
+                )
+            )
+
+        yield from ()
+
+    def _scan(
+        self, ctx: AutofunctionContext, steps: list[SweepStep], segment_s: float
+    ) -> tuple[Image, LineScanTiming]:
+        """
+        Scan one frame while stepping through the sweep values.
+
+        Each value lasts `segment_s` from the start of the call that set it;
+        the first from the start of the unblank call.
+
+        Args:
+            ctx: Shared execution environment.
+            steps: The sweep's steps, in order.
+            segment_s: How long each value lasts, in s.
+
+        Returns:
+            The frame, cropped to the scanned area, and when its calls were made.
+        """
+        assert ctx.sweeping is not None
+        beam = ctx.microscope.beam
+
+        beam.blank()
+        ctx.sweeping.set_attribute_value(steps[0].value)
+        started = False
+        try:
+            beam.start_acquisition()
+            started = True
+            unblank = time.perf_counter()
+            beam.unblank()
+
+            changes: list[float] = []
+            deadline = unblank + segment_s
+            for step in steps[1:]:
+                _sleep_until(deadline)
+                call_start = time.perf_counter()
+                ctx.sweeping.set_attribute_value(step.value)
+                changes.append((call_start + time.perf_counter()) / 2)
+                deadline = call_start + segment_s
+            _sleep_until(deadline)
+
+            # stopped while blanked: no line after the sweep is scanned with the beam on
+            blank = time.perf_counter()
+            beam.blank()
+            # a long dark band, which the sample cannot be mistaken for
+            time.sleep(FINAL_DARK_S)
+        finally:
+            if started:
+                beam.stop_acquisition()
+            beam.unblank()
+
+        # outside a reduced scanning area the frame holds stale content
+        image = beam.get_image(crop_to_scanning_area=True)
+        return image, LineScanTiming(unblank, changes, blank)
+
+
+FINAL_DARK_S = 0.1
+"""How long the beam stays blanked before a line-mode scan stops, at least (s)."""
+
+
+def _check_fit(values: int, per_value: int, rows: int) -> None:
+    """
+    Refuse a sweep whose lines do not fit into the scanned area.
+
+    Raises:
+        LineScanError: If the values would need more than `LINE_MODE_MAX_FILL`
+            of the scanned lines.
+    """
+    needed = values * per_value
+    available = int(LINE_MODE_MAX_FILL * rows)
+    if needed > available:
+        raise LineScanError(
+            f"The line sweep needs {needed} lines ({values} values x {per_value} lines), "
+            f"but only {available} of the {rows} scanned lines may be used. Use fewer "
+            "lines per value, fewer steps or cycles, or scan more lines."
+        )
+
+
+def _sleep_until(deadline: float) -> None:
+    """Wait until `time.perf_counter()` reaches `deadline` (s); return at once if it has."""
+    if (remaining := deadline - time.perf_counter()) > 0:
+        time.sleep(remaining)
 
 
 @AUTOFUNCTION_MODES.register("step")

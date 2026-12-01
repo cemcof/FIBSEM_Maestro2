@@ -2,17 +2,9 @@
 # Copyright (c) 2024-2026 CEMCOF
 
 
-import itertools
-from typing import TYPE_CHECKING
-
 import numpy as np
 
-from fibsem_maestro.core.image import Image, Image8Bit
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from numpy.typing import NDArray
+from fibsem_maestro.core.image import Image
 
 
 def center_padding(image: Image, target_shape: tuple[int, int]) -> Image:
@@ -82,36 +74,3 @@ def center_cropping(image: Image, target_shape: tuple[int, int]) -> Image:
     cropped = image[crop_top : h - crop_bottom, crop_left : w - crop_right]
 
     return cropped[:th, :tw]
-
-
-def get_stripes(
-    img: Image8Bit,
-    separate_value: int,
-    minimal_stripe_width: int,
-) -> Iterator[NDArray[np.integer]]:
-    """
-    Yields horizontal image stripes separated by darker separator rows.
-
-    Args:
-        img: An 8-bit grayscale image.
-        separate_value: Threshold on the mean intensity of a row. Rows darker
-            than this are considered separator ("dark") rows.
-        minimal_stripe_width: Minimum distance (in rows) between two separator
-            rows required to consider the region a valid stripe.
-
-    Yields:
-        1D NumPy array of row indices belonging to the stripe, excluding the
-        separator rows.
-    """
-    # mean intensity per row, independent of the image width
-    row_means = np.mean(img, axis=1)
-
-    # separator rows are those that are dark enough
-    separator_rows = np.where(row_means < separate_value)[0]
-
-    # each stripe is the region between two consecutive separator rows
-    for top, bottom in itertools.pairwise(separator_rows):
-        # if separators are far enough apart, we treat the region as a stripe
-        if (bottom - top) >= minimal_stripe_width:
-            # every row strictly between the two separator rows
-            yield np.arange(top + 1, bottom, dtype=int)

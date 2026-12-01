@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fibsem_maestro.settings.dynamic_default import required_value
+from fibsem_maestro.settings.dynamic_default import effective_value, required_value
 from fibsem_maestro.settings.sweeping_settings import (
     CircularSweeping as CircularSweepingSettings,
 )
@@ -281,3 +281,32 @@ def make_sweep_space(
                 settings.radius,
                 settings.steps,
             )
+
+
+def preview_sweep_space(
+    settings: SweepingSettings, defaults: DefaultContext
+) -> SweepSpace | None:
+    """
+    Build the sweep space to look at, e.g. to count its values, without using any default.
+
+    Unlike `make_sweep_space`, a range computed from its default is not
+    reported as used, so it may be called whenever the forms ask.
+
+    Args:
+        settings: One- or two-dimensional sweeping settings.
+        defaults: What a range following its default is computed from.
+
+    Returns:
+        The matching sweep space, or None if the range follows a default that
+        cannot be computed now.
+    """
+    match settings:
+        case LinearSweepingSettings():
+            sweep_range = effective_value(settings, "range", defaults)
+            if sweep_range is None:
+                return None
+            return LinearSweepSpace(
+                settings.target_attribute, sweep_range, settings.steps
+            )
+        case CircularSweepingSettings():
+            return make_sweep_space(settings, defaults)

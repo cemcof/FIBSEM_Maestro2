@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fibsem_maestro.action_context.action_context import ActionContext
+    from fibsem_maestro.autofunction.line_scan import LineTimes
     from fibsem_maestro.autofunction.sweep_step import SweepStep
     from fibsem_maestro.autofunction.sweeping import Sweeping
     from fibsem_maestro.core.area import RelativeArea
@@ -68,6 +69,7 @@ class AutofunctionContext:
         settings: SweepSettingsLike,
         ctx: ActionContext,
         defaults: DefaultContext,
+        line_times: LineTimes,
     ):
         """
         Shared execution environment for autofunction mode implementations.
@@ -77,13 +79,16 @@ class AutofunctionContext:
             sweeping: Controller for sweeping the target beam attributes.
             settings: Settings of the action that sweeps.
             ctx: Context providing slice navigation and access logging and storage.
-            defaults: What the criterion's settings following their dynamic
-                defaults (the detail band) are computed from.
+            defaults: What the settings following their dynamic defaults (e.g.
+                the criterion's detail band) are computed from.
+            line_times: The line times measured by line-mode sweeps, kept
+                across sweeps to plan the next one.
         """
         self.microscope = microscope
         self.sweeping = sweeping
         self.ctx = ctx
         self.settings = settings
+        self.line_times = line_times
         self._defaults = defaults
 
         # the frame a line-mode sweep was evaluated on, kept for logging after the sweep
@@ -148,6 +153,11 @@ class AutofunctionContext:
             return ctx_snapshot.run(_run)
 
         return fn
+
+    @property
+    def defaults(self) -> DefaultContext:
+        """What the settings following their dynamic defaults are computed from."""
+        return self._defaults
 
     @property
     def scanning_area(self) -> RelativeArea | None:
