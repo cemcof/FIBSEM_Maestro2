@@ -186,9 +186,10 @@ class DriftCalculationMode(ABC):
         """
         Perform actions when drift calculation is skipped for a slice.
 
-        Called once per slice if drift calculation was skipped.
-        Does nothing by default - override to perform slice-level
-        post-processing such as updating reference templates.
+        Called once per slice if drift calculation was skipped. The microscope
+        is not set up for the action then, so it must not be used.
+        Does nothing by default - override to e.g. carry reference templates
+        over to the next slice.
 
         Args:
             slice_number: The current slice index.
@@ -289,8 +290,9 @@ class TemplateMatchingDrift(DriftCalculationMode):
         return drift
 
     def after_calculate_drift(self, slice_number: int) -> None:
+        overdue = self._templates_state is not None and self._templates_state.update_due
         acquired = self._template_matching.update_templates(
-            slice_number, self._last_confidence
+            slice_number, self._last_confidence, overdue=overdue
         )
         if acquired is not None:
             self._templates_state = acquired
@@ -298,7 +300,12 @@ class TemplateMatchingDrift(DriftCalculationMode):
         self._last_confidence = None
 
     def if_skipped(self, slice_number: int) -> None:
-        self.after_calculate_drift(slice_number)
+        # only copy: the next execution makes an update that falls on this slice
+        due = self._template_matching.carry_templates_over(slice_number)
+        if due and self._templates_state is not None:
+            self._templates_state = self._templates_state.model_copy(
+                update={"update_due": True}
+            )
 
     def copy_setup(
         self, source: ImageStore[Image8Bit], target: ImageStore[Image8Bit]

@@ -207,31 +207,51 @@ class TemplateMatching:
             index += 1
 
     def update_templates(
-        self, slice_number: int, confidence: float | None
+        self, slice_number: int, confidence: float | None, *, overdue: bool = False
     ) -> TemplateMatchingState | None:
         """
         Refresh templates for the next slice, subject to the update policy.
 
-        If the update conditions are met (slice number matches the update
-        frequency or confidence is below the update threshold), acquires
-        fresh frames and creates new templates for the next slice. Otherwise,
-        copies the existing templates forward unchanged.
+        If an update is overdue or the update conditions are met (slice number
+        matches the update frequency or confidence is below the update
+        threshold), acquires fresh frames and creates new templates for the
+        next slice. Otherwise, copies the existing templates forward unchanged.
 
         Args:
             slice_number: The current slice index.
             confidence: Average template matching confidence from
                 the most recent drift calculation. `None` if no confidence is available.
+            overdue: An update fell on a skipped slice and is still to be made.
 
         Returns:
             What new templates were acquired for; None if the templates were copied.
         """
-        if self._should_update_templates(slice_number, confidence):
+        if overdue:
+            self._txt_log.info("Updating templates: an update fell on a skipped slice.")
+        if overdue or self._should_update_templates(slice_number, confidence):
             # acquire new templates for the next slice
             return self.create_templates(self._image_store.next)
 
         # copy templates from the current slice
         self.copy_templates(self._image_store, self._image_store.next)
         return None
+
+    def carry_templates_over(self, slice_number: int) -> bool:
+        """
+        Copy the templates to the next slice for a slice that was skipped.
+
+        Never acquires: the microscope is not set up for this action on a
+        skipped slice.
+
+        Args:
+            slice_number: The current slice index.
+
+        Returns:
+            Whether the update frequency fell on this slice, so the update is
+            still to be made.
+        """
+        self.copy_templates(self._image_store, self._image_store.next)
+        return self._matches_update_frequency(slice_number)
 
     def calculate_drift(self, whole_frame: bool = False) -> Drift:
         """
@@ -708,15 +728,10 @@ class TemplateMatching:
         Returns:
             `True` if templates should be refreshed, `False` otherwise.
         """
-        if (
-            (freq := self._settings.update_frequency) is not None
-            # do not update on the first slice
-            and slice_number != 1
-            # slices are numbered from 1
-            and (slice_number - 1) % freq == 0
-        ):
+        if self._matches_update_frequency(slice_number):
             self._txt_log.info(
-                f"Updating templates: slice {slice_number} matches update frequency ({freq})."
+                f"Updating templates: slice {slice_number} matches update "
+                f"frequency ({self._settings.update_frequency})."
             )
             return True
 
@@ -732,6 +747,12 @@ class TemplateMatching:
 
         self._txt_log.debug("Not updating templates.")
         return False
+
+    def _matches_update_frequency(self, slice_number: int) -> bool:
+        """Whether the update frequency falls on a slice; never on the first."""
+        freq = self._settings.update_frequency
+        # slices are numbered from 1
+        return freq is not None and slice_number != 1 and (slice_number - 1) % freq == 0
 
     def _save_template(
         self,

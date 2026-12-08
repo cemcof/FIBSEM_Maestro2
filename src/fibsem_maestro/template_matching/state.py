@@ -28,12 +28,14 @@ class TemplateMatchingState(BaseSettings):
         areas: The areas, one template each, in template order.
         horizontal_field_width: Field width of the frames, in nm.
         resolution: Resolution of the frames.
+        update_due: An update fell on a skipped slice; the next execution makes it.
     """
 
     type: Literal["template_matching"] = "template_matching"
     areas: list[RelativeArea] = Field(default_factory=list)
     horizontal_field_width: Annotated[float, FieldUnit(suffix="nm")] = 0.0
     resolution: Resolution = Field(default_factory=lambda: Resolution(0, 0))
+    update_due: bool = False
 
     def differences(self, current: TemplateMatchingState) -> list[str]:
         """

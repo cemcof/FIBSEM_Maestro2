@@ -13,6 +13,7 @@ from scipy import ndimage
 
 from fibsem_maestro.core.area import RelativeArea
 from fibsem_maestro.core.drift import Drift
+from fibsem_maestro.core.frequency import Every, Never
 from fibsem_maestro.core.image import Image8Bit
 from fibsem_maestro.core.point import RelativePoint
 from fibsem_maestro.core.resolution import Resolution
@@ -779,18 +780,122 @@ def test_reset_state_that_cannot_delete_the_templates_still_resets(
     assert warned
 
 
-def test_templates_acquired_by_an_update_become_the_state(
+def test_a_skipped_update_slice_keeps_the_templates_and_leaves_the_update_due(
     workflow: Workflow, add_action: Callable[..., Action]
 ) -> None:
     action = _template_drift_correction(add_action)
     for each in workflow.actions:
         each.prepare()
-    _move_area_of(action)
+    before = action.state.drift_calculation
+    assert before is not None
     _mode(action).update_frequency = 1
 
-    # a skipped slice updates the templates of the next one
     action.carry_over_to_next()
 
     state = action.state.drift_calculation
     assert state is not None
-    assert state.areas == _mode(action).areas
+    assert state.areas == before.areas
+    assert state.update_due
+    assert action.ctx.image_store(Image8Bit).next.exists("template_0.tif")
+
+
+def test_carrying_templates_over_copies_without_acquiring() -> None:
+    settings = TemplateMatchingSettings(areas=[AREA], update_frequency=1)
+    image_store = MemoryImageStore(lambda: 0, Image8Bit)
+    # one frame only: acquiring again would run out of frames
+    matcher = _matcher(settings, [_scene()], image_store=image_store)
+    matcher.create_templates()
+
+    due = matcher.carry_templates_over(2)
+
+    assert due
+    assert image_store.next.exists("template_0.tif")
+
+
+@pytest.mark.parametrize(
+    ("slice_number", "due"), [(1, False), (2, False), (3, True), (4, False)]
+)
+def test_carrying_templates_over_tells_whether_an_update_fell_on_the_slice(
+    slice_number: int, due: bool
+) -> None:
+    settings = TemplateMatchingSettings(areas=[AREA], update_frequency=2)
+    matcher = _matcher(settings, [_scene()])
+    matcher.create_templates()
+
+    assert matcher.carry_templates_over(slice_number) == due
+
+
+def test_an_overdue_update_acquires_new_templates() -> None:
+    matcher, settings, provider = _two_area_matcher()
+    matcher.create_templates()
+    _move_first_area(settings, provider)
+
+    # neither the frequency nor the confidence asks for an update
+    acquired = matcher.update_templates(1, confidence=None, overdue=True)
+
+    assert acquired is not None
+    assert acquired.areas == settings.areas
+
+
+@pytest.fixture
+def acquisitions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Action], list[int]]:
+    """Records the slices on which a drift correction acquires templates."""
+
+    def watch(action: Action) -> list[int]:
+        slices: list[int] = []
+        create = TemplateMatching.create_templates
+
+        def create_recording(self: TemplateMatching, *args: Any, **kwargs: Any) -> Any:
+            slices.append(action.ctx.slice)
+            return create(self, *args, **kwargs)
+
+        monkeypatch.setattr(TemplateMatching, "create_templates", create_recording)
+        return slices
+
+    return watch
+
+
+def test_drift_correction_that_never_runs_never_acquires_templates(
+    workflow: Workflow,
+    add_action: Callable[..., Action],
+    acquisitions: Callable[[Action], list[int]],
+) -> None:
+    action = _template_drift_correction(add_action)
+    action.settings.execution_frequency = Never()
+    _mode(action).update_frequency = 1
+    for each in workflow.actions:
+        each.prepare()
+    acquired = acquisitions(action)
+
+    workflow.run(last_slice=3)
+
+    assert acquired == []
+
+
+def test_an_update_due_on_a_skipped_slice_is_made_at_the_next_execution(
+    workflow: Workflow,
+    add_action: Callable[..., Action],
+    run_log: Callable[[Action], _Run],
+    acquisitions: Callable[[Action], list[int]],
+) -> None:
+    action = _template_drift_correction(add_action)
+    # runs on slices 1, 3, 5; the update falls on slice 4
+    action.settings.execution_frequency = Every(n=2)
+    _mode(action).update_frequency = 3
+    for each in workflow.actions:
+        each.prepare()
+    run = run_log(action)
+    acquired = acquisitions(action)
+
+    workflow.run(last_slice=4)
+    state = action.state.drift_calculation
+    assert state is not None and state.update_due
+    assert acquired == []
+
+    workflow.run(last_slice=5)
+    state = action.state.drift_calculation
+    assert state is not None and not state.update_due
+    assert acquired == [5]
+    assert run.measured == run.executed == [1, 3, 5]
