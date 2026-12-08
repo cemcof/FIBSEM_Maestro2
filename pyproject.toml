@@ -19,6 +19,7 @@ dependencies = [
     "tifffile==2026.10.15",
     "pyqt6>=6.12.0",
     "qdarkstyle>=3.2.3",
+    "pytest-xdist>=3.8.0",
 ]
 
 dynamic = ["version"]
