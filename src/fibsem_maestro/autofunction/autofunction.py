@@ -209,6 +209,36 @@ class Autofunction(Action[AutofunctionSettings, AutofunctionState]):
         """True if the autofunction is configured for step mode."""
         return isinstance(self._settings.mode, StepModeSettings)
 
+    def preparation_issues(self) -> list[str]:
+        """
+        Report a linked imaging that cannot take the step-mode trial values, and defaults that cannot be computed.
+
+        Returns:
+            Human-readable problems; empty if the autofunction is ready.
+        """
+        return [*self._trial_target_issues(), *self._default_issues()]
+
+    def _trial_target_issues(self) -> list[str]:
+        """
+        Report swept properties the linked imaging does not collect, in step mode.
+
+        The trial values are handed to the imaging's props; an imaging that does
+        not collect them drops them from its next props.
+
+        Returns:
+            Human-readable problems; empty outside step mode or without the imaging.
+        """
+        if not self.is_step_mode:
+            return []
+        name = self._settings.linked_imaging
+        imaging = next((a for a in self._actions if a.name == name), None)
+        if imaging is None:
+            return []
+        return [
+            f"'{name}' does not collect '{attribute}', so it cannot take the trial values."
+            for attribute in imaging.uncollected(self.swept_attributes, self.beam_type)
+        ]
+
     @property
     def queued_since(self) -> int | None:
         """Slice the waiting run was requested on; None if no run waits."""

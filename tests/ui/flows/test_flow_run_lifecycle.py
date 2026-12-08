@@ -22,6 +22,7 @@ from gui_testkit.driving import (
     prepare_with_tool,
 )
 
+from fibsem_maestro.ui.app.action_status import ActionMark
 from fibsem_maestro.ui.app.run_state import AppState
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def test_flow_run_lifecycle_from_adding_to_resuming_after_an_edit(
     # F4: prepare both with their tools
     prepare_with_tool(qtbot, app, first)
     prepare_with_tool(qtbot, app, second)
-    assert item_of(app, first).check_mark.is_on
+    assert item_of(app, first).mark.mark is ActionMark.PREPARED
     assert top_bar.run_button.isEnabled()
 
     # F5: run, then pause after the current action

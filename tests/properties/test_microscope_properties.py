@@ -16,3 +16,9 @@ def test_microscope_properties_get_property_names_returns_set_fields():
     props = MicroscopeProperties(stage_position=StagePosition(x=1000.0, y=2000.0))
 
     assert props.get_property_names() == ["stage_position"]
+
+
+def test_microscope_properties_get_property_names_includes_manufacturer_properties():
+    props = MicroscopeProperties(**{"vendor.contrast": 0.5, "vendor.unset": None})
+
+    assert props.get_property_names() == ["vendor.contrast"]

@@ -248,6 +248,10 @@ def add_step_af(add_action: Callable[..., Action]) -> Callable[..., Autofunction
     return add
 
 
+COLLECTS_WD = PropertyNames(electron_beam=["working_distance"])
+"""Lets an imaging take the working distance the autofunctions hand it."""
+
+
 def _run_slice(workflow: Workflow) -> None:
     """Run the next slice of the workflow."""
     # before the first slice the counter is still 0
@@ -273,7 +277,7 @@ def test_step_autofunctions_on_one_imaging_run_one_at_a_time(
     add_action: Callable[..., Action],
     add_step_af: Callable[..., Autofunction],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     first = add_step_af("first")
     second = add_step_af("second")
 
@@ -292,7 +296,7 @@ def test_waiting_request_keeps_its_slice_and_ignores_new_triggers(
     add_action: Callable[..., Action],
     add_step_af: Callable[..., Autofunction],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     first = add_step_af("first")
     # triggered on every slice while it waits
     second = add_step_af("second", frequency=Every(n=1))
@@ -321,7 +325,7 @@ def test_step_autofunction_waits_for_every_sweep_of_the_run(
     # the best value always lies at the same edge, so every run takes max_sweeps sweeps
     monkeypatch.setattr(BasicSweepingStrategy, "evaluate", best_at_upper_edge)
 
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     first = add_step_af("first", max_sweeps=2)
     second = add_step_af("second")
 
@@ -339,8 +343,8 @@ def test_step_autofunctions_on_different_imagings_run_together(
     add_action: Callable[..., Action],
     add_step_af: Callable[..., Autofunction],
 ) -> None:
-    add_action("imaging", "imaging")
-    add_action("imaging", "other imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
+    add_action("imaging", "other imaging", properties_to_collect=COLLECTS_WD)
     first = add_step_af("first")
     second = add_step_af("second", imaging="other imaging")
 
@@ -354,7 +358,7 @@ def test_waiting_requests_start_in_the_order_they_were_made(
     add_action: Callable[..., Action],
     add_step_af: Callable[..., Autofunction],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     running = add_step_af("running")
     early = add_step_af("early")  # requested on slice 1
     workflow.run(last_slice=2)
@@ -374,7 +378,7 @@ def test_removing_the_running_autofunction_frees_the_imaging(
     add_action: Callable[..., Action],
     add_step_af: Callable[..., Autofunction],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     first = add_step_af("first")
     second = add_step_af("second")
     workflow.run(last_slice=1)
@@ -386,6 +390,32 @@ def test_removing_the_running_autofunction_frees_the_imaging(
 
     assert second.run_in_progress
     assert second.queued_since is None
+
+
+def test_step_autofunction_needs_its_imaging_to_collect_the_trial_values(
+    add_action: Callable[..., Action],
+    add_step_af: Callable[..., Autofunction],
+) -> None:
+    imaging = add_action("imaging", "imaging")
+    focus = add_step_af("focus")
+
+    # an imaging that does not collect them drops them from its next props
+    [issue] = focus.preparation_issues()
+    assert "imaging" in issue
+    assert "working_distance" in issue
+
+    imaging.settings.properties_to_collect = COLLECTS_WD
+    assert focus.preparation_issues() == []
+
+
+def test_basic_autofunction_hands_nothing_to_its_imaging(
+    add_action: Callable[..., Action],
+    add_basic_af: Callable[..., tuple[Autofunction, list[int]]],
+) -> None:
+    add_action("imaging", "imaging")
+    focus, _ = add_basic_af("focus")
+
+    assert focus.preparation_issues() == []
 
 
 @pytest.fixture
@@ -433,7 +463,7 @@ def test_basic_autofunction_waits_for_the_step_run_on_its_imaging(
     add_step_af: Callable[..., Autofunction],
     add_basic_af: Callable[..., tuple[Autofunction, list[int]]],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     step = add_step_af("step")
     # requested on slice 1, while the step run is in progress
     basic, ran = add_basic_af("basic")
@@ -454,7 +484,7 @@ def test_step_autofunction_waits_for_a_basic_request_made_before_it(
     add_step_af: Callable[..., Autofunction],
     add_basic_af: Callable[..., tuple[Autofunction, list[int]]],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action("imaging", "imaging", properties_to_collect=COLLECTS_WD)
     running = add_step_af("running")
     # requested on slice 1, behind the running step run
     _, ran = add_basic_af("basic")

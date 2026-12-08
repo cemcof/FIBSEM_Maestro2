@@ -168,7 +168,14 @@ class Refocus(Action[RefocusSettings, RefocusState]):
         if not isinstance(linked, Imaging):
             return [f"The linked action '{name}' is not an imaging."]
 
-        issues: list[str] = []
+        # the refocused value is handed to the imaging's props; an imaging that
+        # does not collect it drops it from its next props
+        issues = [
+            f"'{name}' does not collect '{attribute}', so it cannot take the refocused value."
+            for attribute in linked.uncollected(
+                swept_attributes(self._settings.mode), linked.beam_type
+            )
+        ]
         position = {id(action): i for i, action in enumerate(self._actions)}
         if id(self) not in position:
             return issues

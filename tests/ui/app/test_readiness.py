@@ -9,7 +9,7 @@ import pytest
 from gui_testkit.app import wait_for_task
 
 from fibsem_maestro.settings.property_names import PropertyNames
-from fibsem_maestro.ui.app.audit import AuditIssue
+from fibsem_maestro.ui.app.action_problems import ActionProblem, ProblemSeverity
 from fibsem_maestro.ui.app.readiness import (
     ReadinessReport,
     assess_readiness,
@@ -18,7 +18,7 @@ from fibsem_maestro.ui.app.readiness import (
 from fibsem_maestro.workflow.workflow import Workflow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from gui_testkit.app import Services
     from pytestqt.qtbot import QtBot
@@ -33,21 +33,13 @@ def assess(
     actions: Sequence[Action],
     *,
     workflow_slice: int = 0,
-    preparation_issues: Sequence[str] = (),
-    completion_reasons: Sequence[str] = (),
-    audit: Sequence[AuditIssue] = (),
-    forms_with_errors: Collection[Action] = (),
-    paused: bool = False,
+    problems: Mapping[Action, Sequence[ActionProblem]] | None = None,
 ) -> tuple[str, ...]:
-    return assess_readiness(
-        actions,
-        workflow_slice,
-        preparation_issues,
-        completion_reasons,
-        audit,
-        forms_with_errors,
-        paused,
-    ).reasons
+    return assess_readiness(actions, workflow_slice, problems or {}).reasons
+
+
+def error(message: str) -> ActionProblem:
+    return ActionProblem(ProblemSeverity.ERROR, message)
 
 
 @pytest.fixture
@@ -79,36 +71,17 @@ def test_assess_readiness_unprepared_names_action_slice(
     assert assess([action]) == ("'raw' is not prepared for slice 7.",)
 
 
-def test_assess_readiness_lists_workflow_reasons(prepared: Action) -> None:
-    reasons = ("'a': first", "'b': second")
-    assert assess([prepared], preparation_issues=reasons) == reasons
-    assert assess([prepared], completion_reasons=reasons) == reasons
-
-
-def test_assess_readiness_paused_ignores_completion(prepared: Action) -> None:
-    assert assess([prepared], completion_reasons=("'m': used up",), paused=True) == ()
-    assert assess([prepared], preparation_issues=("'d': issue",), paused=True) == (
-        "'d': issue",
-    )
-
-
-def test_assess_readiness_lists_audit_issues(prepared: Action) -> None:
-    issue = AuditIssue(prepared, "pattern type", "A value is required.")
-    assert assess([prepared], audit=[issue]) == (
-        "'prepared': pattern type: A value is required.",
-    )
-
-
-def test_assess_readiness_form_error_only_without_audit_issue(
-    prepared: Action, add_action: Callable[..., Action]
-) -> None:
-    other = add_action(KEY, "other", prepare=True)
-    issue = AuditIssue(prepared, "x", "y")
-    assert assess(
-        [prepared, other], audit=[issue], forms_with_errors={prepared, other}
-    ) == (
-        "'prepared': x: y",
-        "'other': the settings form shows an invalid value.",
+def test_assess_readiness_lists_errors_but_not_warnings(prepared: Action) -> None:
+    problems = {
+        prepared: [
+            error("first"),
+            ActionProblem(ProblemSeverity.WARNING, "only a warning"),
+            error("second"),
+        ]
+    }
+    assert assess([prepared], problems=problems) == (
+        "'prepared': first",
+        "'prepared': second",
     )
 
 
@@ -118,17 +91,12 @@ def test_assess_readiness_order(add_action: Callable[..., Action]) -> None:
     assert assess(
         [raw, ready],
         workflow_slice=Workflow.MAX_SLICE + 1,
-        preparation_issues=["'raw': issue"],
-        completion_reasons=["'ready': done"],
-        audit=[AuditIssue(raw, "where", "what")],
-        forms_with_errors={ready},
+        problems={ready: [error("done")], raw: [error("issue")]},
     ) == (
         f"All {Workflow.MAX_SLICE} slices have been acquired.",
         "'raw' is not prepared for slice 0.",
         "'raw': issue",
         "'ready': done",
-        "'raw': where: what",
-        "'ready': the settings form shows an invalid value.",
     )
 
 
@@ -198,6 +166,23 @@ def test_readiness_follows_rules(
     with qtbot.waitSignal(services.readiness.changed):
         session.set_rule_properties(rule, PropertyNames(microscope=["stage_position"]))
     assert not services.readiness.report.ready
+
+
+def test_readiness_follows_the_properties_to_collect(
+    qtbot: QtBot, services: Services, session: WorkflowSession, prepared: Action
+) -> None:
+    readiness = services.readiness
+    prepared.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    with qtbot.waitSignal(readiness.changed):
+        session.commit_settings(prepared)
+    assert not readiness.report.ready
+
+    prepared.prepare()
+    with qtbot.waitSignal(readiness.changed):
+        session.props_changed(prepared)
+    assert readiness.report.ready
 
 
 def test_readiness_emits_only_on_change(

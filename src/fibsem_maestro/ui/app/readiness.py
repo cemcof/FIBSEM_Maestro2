@@ -8,17 +8,14 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from fibsem_maestro.ui.app.run_state import AppState
+from fibsem_maestro.ui.app.action_problems import ProblemSeverity
 from fibsem_maestro.workflow.workflow import Workflow
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Mapping, Sequence
 
     from fibsem_maestro.action.action import Action
-    from fibsem_maestro.ui.app.audit import AuditIssue, SettingsAudit
-    from fibsem_maestro.ui.app.form_validity import FormValidity
-    from fibsem_maestro.ui.app.microscope_tasks import MicroscopeTasks
-    from fibsem_maestro.ui.app.run_controller import RunController
+    from fibsem_maestro.ui.app.action_problems import ActionProblem, ActionProblems
     from fibsem_maestro.ui.app.session import WorkflowSession
 
 
@@ -42,11 +39,7 @@ class ReadinessReport:
 def assess_readiness(
     actions: Sequence[Action],
     workflow_slice: int,
-    preparation_issues: Sequence[str],
-    completion_reasons: Sequence[str],
-    audit: Sequence[AuditIssue],
-    forms_with_errors: Collection[Action],
-    paused: bool,
+    problems: Mapping[Action, Sequence[ActionProblem]],
 ) -> ReadinessReport:
     """
     Collect every reason the workflow cannot run, in this order.
@@ -56,22 +49,14 @@ def assess_readiness(
        `Workflow.MAX_SLICE`.
     3. "'<name>' is not prepared for slice <n>." for every action without
        stored props (n is the action's own slice counter).
-    4. Every preparation issue, as the workflow formats it ("'<name>': <issue>").
-    5. Every completion reason ("'<name>': <reason>"), unless `paused`: a paused
-       run is inside a slice, and the workflow checks completion only at the
-       next slice boundary, so Resume must stay possible.
-    6. Every audit issue (`AuditIssue.text()`), in the audit's order.
-    7. "'<name>': the settings form shows an invalid value." for every action
-       in `forms_with_errors` without an audit issue.
+    4. Every error of every action, in action order, as "'<name>': <message>".
+       Warnings do not prevent running.
 
     Args:
         actions: The workflow's actions, in order.
         workflow_slice: The workflow's slice counter.
-        preparation_issues: `Workflow.preparation_issues()`.
-        completion_reasons: `Workflow.completion_reasons()`.
-        audit: `SettingsAudit.issues()`.
-        forms_with_errors: `FormValidity.owners_with_errors()`.
-        paused: Whether the run state is PAUSED.
+        problems: The problems of each action (`ActionProblems.all()`); an
+            action missing from it has none.
 
     Returns:
         The report.
@@ -86,16 +71,11 @@ def assess_readiness(
         for action in actions
         if not action.has_stored_properties()
     )
-    reasons.extend(preparation_issues)
-    if not paused:
-        reasons.extend(completion_reasons)
-    reasons.extend(issue.text() for issue in audit)
-
-    audited = {id(issue.action) for issue in audit}
     reasons.extend(
-        f"'{action.name}': the settings form shows an invalid value."
+        f"'{action.name}': {problem.message}"
         for action in actions
-        if action in forms_with_errors and id(action) not in audited
+        for problem in problems.get(action, ())
+        if problem.severity is ProblemSeverity.ERROR
     )
     return ReadinessReport(tuple(reasons))
 
@@ -127,11 +107,8 @@ class Readiness(QObject):
 
     Args:
         session: The workflow session.
-        run: The run controller.
-        tasks: The microscope task runner (a failed Prepare can leave props on
-            disk without any session signal).
-        validity: Which open forms show errors.
-        audit: The settings audit.
+        problems: The problems of every action; their changes cover every
+            other input (run state, props, settings, forms).
         parent: Optional Qt parent.
     """
 
@@ -141,34 +118,14 @@ class Readiness(QObject):
     def __init__(
         self,
         session: WorkflowSession,
-        run: RunController,
-        tasks: MicroscopeTasks,
-        validity: FormValidity,
-        audit: SettingsAudit,
+        problems: ActionProblems,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._session = session
-        self._run = run
-        self._validity = validity
-        self._audit = audit
+        self._problems = problems
         self._report = self._assess()
-
-        for signal in (
-            session.structure_changed,
-            session.action_settings_changed,
-            session.action_props_changed,
-            session.action_state_changed,
-            session.rules_changed,
-            session.workflow_reset,
-            session.workflow_replaced,
-            validity.changed,
-            run.state_changed,
-            run.slice_finished,
-            run.action_finished,
-            tasks.busy_changed,
-        ):
-            signal.connect(self._recompute)
+        problems.changed.connect(self._recompute)
 
     @property
     def report(self) -> ReadinessReport:
@@ -176,15 +133,10 @@ class Readiness(QObject):
         return self._report
 
     def _assess(self) -> ReadinessReport:
-        workflow = self._session.workflow
         return assess_readiness(
             actions=self._session.actions,
-            workflow_slice=workflow.ctx.slice,
-            preparation_issues=workflow.preparation_issues(),
-            completion_reasons=workflow.completion_reasons(),
-            audit=self._audit.issues(),
-            forms_with_errors=self._validity.owners_with_errors(),
-            paused=self._run.state is AppState.PAUSED,
+            workflow_slice=self._session.workflow.ctx.slice,
+            problems=self._problems.all(),
         )
 
     def _recompute(self, *_: object) -> None:

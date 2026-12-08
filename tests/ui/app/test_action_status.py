@@ -1,7 +1,7 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-"""`ActionStatus` and `indicators_for`: the check mark, arrow and slice of each list item."""
+"""`ActionStatus` and `indicators_for`: the mark, arrow and slice of each list item."""
 
 from typing import TYPE_CHECKING
 
@@ -10,8 +10,16 @@ from gui_testkit.app import wait_for_state
 from gui_testkit.situations import store_unappliable_props
 
 from fibsem_maestro.action.registry import ACTION_REGISTRY
+from fibsem_maestro.settings.property_names import PropertyNames
+from fibsem_maestro.ui.app.action_problems import (
+    ActionProblem,
+    ActionProblems,
+    ProblemSeverity,
+    problems_of,
+)
 from fibsem_maestro.ui.app.action_status import (
     ActionIndicator,
+    ActionMark,
     ActionStatus,
     indicators_for,
 )
@@ -20,7 +28,7 @@ from fibsem_maestro.ui.app.run_state import AppState
 from fibsem_maestro.workflow.workflow import Workflow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from gui_testkit.app import Services
     from pytestqt.qtbot import QtBot
@@ -44,17 +52,57 @@ def arrows(services: Services, actions: tuple[Action, ...]) -> list[bool]:
     return [services.status.indicator(action).next_to_run for action in actions]
 
 
-def test_indicators_check_mark_needs_props(add_action: Callable[..., Action]) -> None:
+ERROR = ActionProblem(ProblemSeverity.ERROR, "broken")
+WARNING = ActionProblem(ProblemSeverity.WARNING, "doubtful")
+
+
+def indicators(
+    actions: Sequence[Action],
+    problems: dict[Action, list[ActionProblem]] | None = None,
+    current_or_next: Action | None = None,
+    state: AppState = AppState.EDITING,
+) -> dict[Action, ActionIndicator]:
+    return indicators_for(actions, current_or_next, state, problems or {})
+
+
+def test_indicators_mark_follows_props_without_problems(
+    add_action: Callable[..., Action],
+) -> None:
     raw = add_action("adjust_props", "raw")
     prepared = add_action("adjust_props", "prepared", prepare=True)
-    indicators = indicators_for([raw, prepared], None, AppState.EDITING)
-    assert indicators[raw] == ActionIndicator(
-        prepared=False, next_to_run=False, slice=0
+    marks = indicators([raw, prepared])
+    assert marks[raw] == ActionIndicator(
+        mark=ActionMark.NONE, problems=(), next_to_run=False, slice=0
     )
-    assert indicators[prepared].prepared
+    assert marks[prepared].mark is ActionMark.PREPARED
 
 
-def test_indicators_check_mark_needs_no_preparation_issues(
+@pytest.mark.parametrize("prepare", [False, True], ids=["unprepared", "prepared"])
+def test_indicators_mark_shows_the_most_serious_problem(
+    add_action: Callable[..., Action], prepare: bool
+) -> None:
+    action = add_action("adjust_props", "action", prepare=prepare)
+
+    assert indicators([action], {action: [WARNING]})[action].mark is ActionMark.WARNING
+    assert (
+        indicators([action], {action: [WARNING, ERROR]})[action].mark
+        is ActionMark.ERROR
+    )
+
+
+def test_indicators_list_errors_before_warnings(
+    add_action: Callable[..., Action],
+) -> None:
+    action = add_action("adjust_props", "action")
+
+    lines = indicators([action], {action: [WARNING, ERROR]})[action].problems
+
+    assert len(lines) == 2
+    assert "broken" in lines[0]
+    assert "doubtful" in lines[1]
+
+
+def test_indicators_mark_an_action_with_preparation_issues_as_error(
     add_action: Callable[..., Action],
 ) -> None:
     # any registered action that needs more than its props to run will do
@@ -66,8 +114,8 @@ def test_indicators_check_mark_needs_no_preparation_issues(
         pytest.skip("no registered action reports preparation issues")
     action.write_properties(action.collect_properties())
 
-    assert action.has_stored_properties()
-    assert not indicators_for([action], None, AppState.EDITING)[action].prepared
+    problems = {action: problems_of(action, [], False, False)}
+    assert indicators([action], problems)[action].mark is ActionMark.ERROR
 
 
 def test_indicators_arrow_only_outside_editing(
@@ -75,9 +123,9 @@ def test_indicators_arrow_only_outside_editing(
 ) -> None:
     first, second = actions
     for state in AppState:
-        indicators = indicators_for(actions, second, state)
-        assert indicators[second].next_to_run is (state is not AppState.EDITING), state
-        assert not indicators[first].next_to_run
+        shown = indicators(actions, current_or_next=second, state=state)
+        assert shown[second].next_to_run is (state is not AppState.EDITING), state
+        assert not shown[first].next_to_run
 
 
 def test_status_arrow_after_a_reload_marks_the_next_action_to_run(
@@ -91,7 +139,10 @@ def test_status_arrow_after_a_reload_marks_the_next_action_to_run(
     run = RunController(session, services.tasks)
     assert run.state is AppState.RELOADED
 
-    status = ActionStatus(session, run, services.tasks)
+    problems = ActionProblems(
+        session, run, services.tasks, services.validity, services.audit
+    )
+    status = ActionStatus(session, run, problems)
 
     assert not status.indicator(first).next_to_run
     assert status.indicator(second).next_to_run
@@ -141,7 +192,7 @@ def test_status_follows_finished_run(
 
     assert changes
     assert services.status.indicator(actions[0]) == ActionIndicator(
-        prepared=True, next_to_run=True, slice=3
+        mark=ActionMark.PREPARED, problems=(), next_to_run=True, slice=3
     )
 
 
@@ -155,7 +206,7 @@ def test_status_hides_arrow_after_reset(
     services.commands.reset_workflow()
 
     assert arrows(services, actions) == [False, False]
-    assert not services.status.indicator(actions[0]).prepared
+    assert services.status.indicator(actions[0]).mark is ActionMark.NONE
 
 
 def test_status_emits_only_on_change(
@@ -168,4 +219,26 @@ def test_status_emits_only_on_change(
     action.prepare()
     with qtbot.waitSignal(services.status.changed):
         session.props_changed(action)
-    assert services.status.indicator(action).prepared
+    assert services.status.indicator(action).mark is ActionMark.PREPARED
+
+
+def test_status_marks_an_action_whose_collection_changed_since_preparing(
+    qtbot: QtBot, services: Services, session: WorkflowSession
+) -> None:
+    action = session.add_action("adjust_props", "action")
+    action.prepare()
+    session.props_changed(action)
+
+    action.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    with qtbot.waitSignal(services.status.changed):
+        session.commit_settings(action)
+    indicator = services.status.indicator(action)
+    assert indicator.mark is ActionMark.ERROR
+    assert any("working_distance" in line for line in indicator.problems)
+
+    action.prepare()
+    with qtbot.waitSignal(services.status.changed):
+        session.props_changed(action)
+    assert services.status.indicator(action).mark is ActionMark.PREPARED

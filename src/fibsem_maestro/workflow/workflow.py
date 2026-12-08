@@ -469,13 +469,16 @@ class Workflow:
         """
         Describe what must still be prepared before the workflow can run a slice.
 
+        Covers each action's preparation issues and its collection issues
+        (`Action.collection_issues`).
+
         Returns:
             One `"'<action name>': <issue>"` line per issue; empty if ready.
         """
         return [
             f"'{action.name}': {issue}"
             for action in self.actions
-            for issue in action.preparation_issues()
+            for issue in (*action.preparation_issues(), *action.collection_issues())
         ]
 
     def _discard_forbidden_rules(self) -> None:

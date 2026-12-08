@@ -25,6 +25,7 @@ from fibsem_maestro.settings.dynamic_default import (
     unavailable_defaults,
     with_defaults,
 )
+from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.settings.sweeping_settings import LinearSweeping
 from fibsem_maestro.ui.views.log_panel.parsing import LEVELS, level_value
 from fibsem_maestro.ui.views.log_panel.reader import LogReader
@@ -232,7 +233,11 @@ def test_action_ignores_the_properties_of_another_beam(autofunction: Action) -> 
 def test_refocus_computes_its_defaults_from_the_imaging_properties(
     add_action: Callable[..., Action],
 ) -> None:
-    imaging = add_action("imaging", "imaging")
+    imaging = add_action(
+        "imaging",
+        "imaging",
+        properties_to_collect=PropertyNames(electron_beam=["working_distance"]),
+    )
     refocus = add_action(
         "refocus",
         "refocus",

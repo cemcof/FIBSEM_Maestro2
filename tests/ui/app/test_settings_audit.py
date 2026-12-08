@@ -294,7 +294,8 @@ def make_rule(
 def test_audit_reports_rule_property_not_collected(
     session: WorkflowSession, audit: SettingsAudit, family: tuple[Action, Action]
 ) -> None:
-    parent, _ = family
+    parent, child = family
+    child.settings.properties_to_collect.electron_beam = ["working_distance"]
     make_rule(
         session, parent, ["child"], PropertyNames(electron_beam=["working_distance"])
     )
@@ -313,15 +314,39 @@ def test_audit_reports_rule_property_not_collected(
 def test_audit_reports_unknown_manufacturer_property(
     session: WorkflowSession, audit: SettingsAudit, family: tuple[Action, Action]
 ) -> None:
-    parent, _ = family
+    parent, child = family
     known = MicroscopeCatalogs.query(session.microscope).manufacturer_property_names[0]
     names = PropertyNames(microscope=[known, "vendor.unknown"])
     parent.settings.properties_to_collect = names
+    child.settings.properties_to_collect = names.model_copy(deep=True)
     make_rule(session, parent, ["child"], names)
 
     assert [issue.text() for issue in audit.issues()] == [
         "'parent': propagation rule: 'vendor.unknown' is not available on this microscope."
     ]
+
+
+def test_audit_reports_rule_property_a_dependent_does_not_collect(
+    session: WorkflowSession,
+    audit: SettingsAudit,
+    family: tuple[Action, Action],
+    add_action: Callable[..., Action],
+) -> None:
+    parent, child = family
+    other = add_action(KEY, "other")
+    names = PropertyNames(electron_beam=["working_distance"])
+    for action in (parent, other):
+        action.settings.properties_to_collect = names.model_copy(deep=True)
+    make_rule(session, parent, ["child", "other"], names)
+
+    # the dependent keeps a property it does not collect for one slice only
+    (issue,) = audit.issues()
+    assert (issue.action, issue.where) == (child, RULE_WHERE)
+    assert "working_distance" in issue.message
+    assert "parent" in issue.message
+
+    child.settings.properties_to_collect = names.model_copy(deep=True)
+    assert audit.issues() == []
 
 
 def test_audit_skips_incomplete_rules(
@@ -336,7 +361,8 @@ def test_audit_skips_incomplete_rules(
 def test_audit_lists_settings_before_rules(
     session: WorkflowSession, audit: SettingsAudit, family: tuple[Action, Action]
 ) -> None:
-    parent, _ = family
+    parent, child = family
+    child.settings.properties_to_collect.microscope = ["stage_position"]
     make_rule(session, parent, ["child"], PropertyNames(microscope=["stage_position"]))
     linking = append_linking(session)
     linking.settings.optional_link = "gone"

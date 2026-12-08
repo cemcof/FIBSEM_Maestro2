@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from fibsem_maestro.ui.forms.context import FormContext
+    from fibsem_maestro.ui.forms.issues import FieldIssue
     from fibsem_maestro.ui.schema.field_info import FieldInfo
 
 
@@ -153,6 +154,29 @@ class Form(QObject):
                 Fields absent from it are left unchanged.
         """
         self._widget.set_value(value)
+
+    def set_field_issue(self, path: str, source: str, issue: FieldIssue | None) -> bool:
+        """
+        Show, replace or clear an issue below a field, reported from outside the form.
+
+        Does nothing once the form is disposed.
+
+        Args:
+            path: Dotted path of the field from the form root, e.g.
+                "properties_to_collect".
+            source: Key of the reporter; it replaces only its own issue.
+            issue: The issue, or None to clear it.
+
+        Returns:
+            True if the form shows the field (the issue was set), False otherwise.
+        """
+        if self._context.disposed:
+            return False
+        editor = self._context.editors.get(path)
+        if editor is None:
+            return False
+        editor.set_issue(source, issue)
+        return True
 
     def refresh_overlays(self) -> None:
         """

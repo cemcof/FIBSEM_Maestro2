@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from fibsem_maestro.action.registry import ACTION_REGISTRY
 from fibsem_maestro.properties.beam_properties import BeamProperties
 from fibsem_maestro.properties.global_properties import GlobalProperties
+from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.ui.app.links import ActionLink, iter_links
 from fibsem_maestro.ui.app.microscope_tasks import MicroscopeTask
 from gui_testkit import TIMEOUT_MS
@@ -57,15 +58,20 @@ def store_unappliable_props(action: Action) -> None:
     """
     Store props for the action's current slice that the microscope refuses to apply.
 
-    Executing the action then fails (an action error, as a real microscope fault
-    would) until it is prepared again. Skipping it still works, because skipping
-    only copies the props to the next slice.
+    The action is made to collect the detector contrast, and an out-of-range
+    contrast is stored. Executing the action then fails (an action error, as a
+    real microscope fault would) until it is prepared again. Skipping it still
+    works, because skipping only copies the props to the next slice.
 
     Args:
-        action: The action; its props for its current slice are replaced.
+        action: The action; its properties to collect and its props for its
+            current slice are replaced.
     """
+    action.settings.properties_to_collect = PropertyNames(
+        electron_beam=["detector_contrast"]
+    )
     action.write_properties(
-        GlobalProperties(electron_beam=BeamProperties(no_such_setting=1.0))
+        GlobalProperties(electron_beam=BeamProperties(detector_contrast=2.0))
     )
 
 

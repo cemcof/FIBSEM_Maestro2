@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
 )
 
 from fibsem_maestro.ui.schema.labels import class_name_to_label
-from fibsem_maestro.ui.views.action_list.indicators import ArrowWidget, CheckWidget
+from fibsem_maestro.ui.views.action_list.indicators import ArrowWidget, MarkWidget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from PyQt6.QtGui import QMouseEvent
 
     from fibsem_maestro.action.action import Action
-    from fibsem_maestro.ui.app.action_status import ActionIndicator
+    from fibsem_maestro.ui.app.action_status import ActionIndicator, ActionMark
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,8 @@ class ActionItemViewData:
         badge_text: "→<number of dependents>", or None to hide the badge.
         badge_tooltip: "Propagates to: <dependents>".
         name_tooltip: "slice number: <the action's slice>".
-        prepared: Whether the check mark is drawn.
+        mark: The mark drawn (`ActionMark`).
+        mark_tooltip: The action's problems, one per line; "" if it has none.
         next_to_run: Whether the arrow is drawn.
     """
 
@@ -47,7 +48,8 @@ class ActionItemViewData:
     badge_text: str | None
     badge_tooltip: str
     name_tooltip: str
-    prepared: bool
+    mark: ActionMark
+    mark_tooltip: str
     next_to_run: bool
 
 
@@ -59,7 +61,7 @@ def action_item_view(
 
     Args:
         action: The action.
-        indicator: Its check mark, arrow and slice.
+        indicator: Its mark, problems, arrow and slice.
         dependents: Unique names of the actions it propagates to.
 
     Returns:
@@ -72,7 +74,8 @@ def action_item_view(
         badge_text=f"→{len(dependents)}" if dependents else None,
         badge_tooltip=f"Propagates to: {', '.join(dependents)}" if dependents else "",
         name_tooltip=f"slice number: {indicator.slice}",
-        prepared=indicator.prepared,
+        mark=indicator.mark,
+        mark_tooltip="\n".join(indicator.problems),
         next_to_run=indicator.next_to_run,
     )
 
@@ -112,12 +115,12 @@ class ActionListItem(QWidget):
         layout.setContentsMargins(4, 2, 4, 2)
         layout.setSpacing(6)
 
-        # state indicators: arrow on the next action to run, check when prepared
+        # state indicators: arrow on the next action to run, the action's mark
         self._arrow = ArrowWidget()
         layout.addWidget(self._arrow)
 
-        self._check = CheckWidget()
-        layout.addWidget(self._check)
+        self._mark = MarkWidget()
+        layout.addWidget(self._mark)
 
         # vertical group: name row + subtitle
         text_layout = QVBoxLayout()
@@ -186,9 +189,9 @@ class ActionListItem(QWidget):
         return self._subtitle_label
 
     @property
-    def check_mark(self) -> CheckWidget:
-        """The prepared check mark."""
-        return self._check
+    def mark(self) -> MarkWidget:
+        """The action's mark: prepared, warnings or errors."""
+        return self._mark
 
     @property
     def arrow(self) -> ArrowWidget:
@@ -214,7 +217,8 @@ class ActionListItem(QWidget):
             self._badge.hide()
 
         self._arrow.set_on(data.next_to_run)
-        self._check.set_on(data.prepared)
+        self._mark.set_mark(data.mark)
+        self._mark.setToolTip(data.mark_tooltip)
 
     def set_renamable(self, renamable: bool) -> None:
         """

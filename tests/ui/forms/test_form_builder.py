@@ -37,6 +37,7 @@ from fibsem_maestro.ui.forms.editors.object import (
     ObjectWidget,
 )
 from fibsem_maestro.ui.forms.editors.union import DiscriminatedUnionWidget
+from fibsem_maestro.ui.forms.issues import FieldIssue, Severity
 from fibsem_maestro.ui.schema.schema import get_field_infos
 
 if TYPE_CHECKING:
@@ -294,6 +295,22 @@ def test_nested_edits_reach_the_group_after_untick_and_retick_d16(
 
     assert settings.extra == Leaf(count=5, label="while unticked")
     assert commits[-1] == "extra.count"
+
+
+def test_form_shows_an_issue_set_from_outside_below_its_field(
+    live_form: Callable[..., Form],
+) -> None:
+    form = live_form(KitchenSink())
+    warning = FieldIssue(Severity.WARNING, "look here")
+
+    assert form.set_field_issue("leaf.count", "outside", warning)
+    assert field_at(form.widget, "leaf.count").issues() == [warning]
+    # a warning does not make the form invalid
+    assert not form.has_errors()
+
+    assert form.set_field_issue("leaf.count", "outside", None)
+    assert field_at(form.widget, "leaf.count").issues() == []
+    assert not form.set_field_issue("no_such_field", "outside", warning)
 
 
 def test_disposed_form_neither_writes_nor_reports_validity(

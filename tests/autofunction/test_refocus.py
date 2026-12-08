@@ -68,14 +68,20 @@ def best_at_largest_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def add_imaging(add_action: Callable[..., Action]) -> Callable[..., Imaging]:
-    """Add the imaging `imaging`, which records the working distance of its frames."""
+    """
+    Add the imaging `imaging`, which records the working distance of its frames.
+
+    It also collects the stigmator, so that it can take the stigmator trial values.
+    """
 
     def add(index: int | None = None) -> Imaging:
         action = add_action(
             "imaging",
             "imaging",
             index=index,
-            properties_to_collect=PropertyNames(electron_beam=["working_distance"]),
+            properties_to_collect=PropertyNames(
+                electron_beam=["working_distance", "stigmator_x", "stigmator_y"]
+            ),
         )
         assert isinstance(action, Imaging)
         return action
@@ -210,7 +216,11 @@ def test_refocus_never_refocuses_an_attribute_the_run_sweeps(
     add_action: Callable[..., Action],
     add_refocus: Callable[..., Refocus],
 ) -> None:
-    add_action("imaging", "imaging")
+    add_action(
+        "imaging",
+        "imaging",
+        properties_to_collect=PropertyNames(electron_beam=["working_distance"]),
+    )
     add_action(
         "autofunction",
         "focus",
@@ -229,6 +239,27 @@ def test_refocus_never_refocuses_an_attribute_the_run_sweeps(
         workflow.run(last_slice=max(workflow.ctx.slice, 1))
         # a qualifying run would leave a final refocus pending
         assert refocus.state == RefocusState()
+
+
+def test_refocus_needs_its_imaging_to_collect_the_refocused_property(
+    add_action: Callable[..., Action],
+    add_refocus: Callable[..., Refocus],
+) -> None:
+    imaging = add_action("imaging", "imaging")
+    refocus = add_refocus()
+
+    # an imaging that does not collect it drops it from its next props
+    assert any(
+        "imaging" in issue and "working_distance" in issue
+        for issue in refocus.preparation_issues()
+    )
+
+    imaging.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    assert not any(
+        "working_distance" in issue for issue in refocus.preparation_issues()
+    )
 
 
 @pytest.mark.parametrize(

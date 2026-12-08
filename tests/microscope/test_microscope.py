@@ -13,6 +13,7 @@ from fibsem_maestro.microscope.positioning_outcome import PositioningOutcome
 from fibsem_maestro.properties.beam_properties import BeamProperties
 from fibsem_maestro.properties.global_properties import GlobalProperties
 from fibsem_maestro.properties.microscope_properties import MicroscopeProperties
+from fibsem_maestro.settings.property_names import PropertyNames
 
 if TYPE_CHECKING:
     from fibsem_maestro.logging.text.memory import MemoryTextLogger
@@ -52,6 +53,29 @@ def test_set_properties_applies_manufacturer_properties_of_the_microscope(
     mock_microscope.set_properties(props, None)
 
     assert mock_microscope.control.manufacturer_prop(name) == 2.5
+
+
+def test_uncollectable_properties_are_the_ones_collecting_skips(
+    simulated_microscope: Microscope,
+) -> None:
+    (manufacturer, *_) = simulated_microscope.control.manufacturer_prop_names
+    names = PropertyNames(
+        microscope=["stage_position", manufacturer, "vendor.unknown"],
+        electron_beam=["working_distance", "vendor.focus"],
+        ion_beam=["beam_current"],
+    )
+
+    skipped = simulated_microscope.uncollectable_properties(names)
+    collected = simulated_microscope.collect_properties(names).get_property_names()
+
+    assert skipped == PropertyNames(
+        microscope=["vendor.unknown"], electron_beam=["vendor.focus"]
+    )
+    for section in ("microscope", "electron_beam", "ion_beam"):
+        requested = set(getattr(names, section))
+        assert set(getattr(collected, section)) == requested - set(
+            getattr(skipped, section)
+        )
 
 
 def test_set_properties_rejects_an_unknown_beam_property(

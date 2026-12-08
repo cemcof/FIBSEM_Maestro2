@@ -6,6 +6,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from fibsem_maestro.ui.app.action_problems import ActionProblems
 from fibsem_maestro.ui.app.action_status import ActionStatus
 from fibsem_maestro.ui.app.audit import SettingsAudit
 from fibsem_maestro.ui.app.catalogs import MicroscopeCatalogs
@@ -42,6 +43,7 @@ class Services:
         validity: Which settings forms show errors.
         catalogs: Pattern types and manufacturer property names.
         audit: The settings audit.
+        problems: The problems of every action.
         readiness: Run readiness.
         status: Per-action indicators.
         commands: Every user intent.
@@ -54,6 +56,7 @@ class Services:
     validity: FormValidity
     catalogs: MicroscopeCatalogs
     audit: SettingsAudit
+    problems: ActionProblems
     readiness: Readiness
     status: ActionStatus
     commands: AppCommands
@@ -79,8 +82,9 @@ def build_services(
     validity = FormValidity()
     catalogs = MicroscopeCatalogs.query(session.microscope)
     audit = SettingsAudit(session, catalogs)
-    readiness = Readiness(session, run, tasks, validity, audit)
-    status = ActionStatus(session, run, tasks)
+    problems = ActionProblems(session, run, tasks, validity, audit)
+    readiness = Readiness(session, problems)
+    status = ActionStatus(session, run, problems)
     previews = PreviewService(session, tasks)
     commands = AppCommands(
         session, run, tasks, previews, policy, readiness, user_config, files
@@ -93,6 +97,7 @@ def build_services(
         validity,
         catalogs,
         audit,
+        problems,
         readiness,
         status,
         commands,

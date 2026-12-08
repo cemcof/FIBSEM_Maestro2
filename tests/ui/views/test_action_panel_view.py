@@ -47,6 +47,7 @@ from fibsem_maestro.settings.form_utils import AreaOverlay
 from fibsem_maestro.settings.post_milling_correction_settings import (
     geometric_correction,
 )
+from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.settings.sweeping_settings import LinearSweeping
 from fibsem_maestro.ui.actions_ui import spec as actions_ui_spec
 from fibsem_maestro.ui.actions_ui.default_tools import DEFAULT_TOOLS, TEST_TOOL
@@ -801,6 +802,45 @@ def test_action_panel_range_default_depends_on_the_swept_attribute(
     sweep_range = _following(app, autofunction, "mode.sweeping.range")
     [issue] = sweep_range.issues()
     assert mentions(issue.message, "dwell_time")
+
+
+def _collection_messages(app: Composition, action: Action) -> list[str]:
+    field = field_at(panel_of(app, action).form.widget, "properties_to_collect")
+    return [issue.message for issue in field.issues()]
+
+
+def test_action_panel_shows_a_changed_collection_until_prepared_again(
+    qtbot: QtBot, app: Composition
+) -> None:
+    action = add_prepared(qtbot, app, "action")
+    shown(app, action)
+    assert _collection_messages(app, action) == []
+
+    action.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    app.session.commit_settings(action)
+    [message] = _collection_messages(app, action)
+    assert mentions(message, "working_distance", "prepare")
+    # shown as a warning: the settings themselves are valid
+    assert not panel_of(app, action).form.has_errors()
+
+    prepare_with_tool(qtbot, app, action)
+    assert _collection_messages(app, action) == []
+
+
+def test_action_panel_shows_no_collection_message_before_preparing(
+    app: Composition,
+) -> None:
+    action = app.commands.add_action(RUNNABLE_ACTION, "action")
+    shown(app, action)
+
+    action.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    app.session.commit_settings(action)
+
+    assert _collection_messages(app, action) == []
 
 
 def test_action_panel_header_names_the_type_and_beam(app: Composition) -> None:

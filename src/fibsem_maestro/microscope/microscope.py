@@ -13,8 +13,10 @@ from fibsem_maestro.core.stage_position import StagePosition
 from fibsem_maestro.microscope.error import MicroscopeError
 from fibsem_maestro.microscope.positioning_outcome import PositioningOutcome
 from fibsem_maestro.microscope.registry import MICROSCOPE_CONTROLS
+from fibsem_maestro.properties.beam_properties import BeamProperties
 from fibsem_maestro.properties.global_properties import GlobalProperties
 from fibsem_maestro.properties.microscope_properties import MicroscopeProperties
+from fibsem_maestro.settings.property_names import PropertyNames
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -25,9 +27,7 @@ if TYPE_CHECKING:
     from fibsem_maestro.microscope.abstract_control.microscope_control import (
         MicroscopeControl,
     )
-    from fibsem_maestro.properties.beam_properties import BeamProperties
     from fibsem_maestro.settings.microscope_settings import MicroscopeSettings
-    from fibsem_maestro.settings.property_names import PropertyNames
 
 
 class Microscope:
@@ -435,6 +435,28 @@ class Microscope:
             microscope=MicroscopeProperties(**values),
             electron_beam=electron_beam_properties,
             ion_beam=ion_beam_properties,
+        )
+
+    def uncollectable_properties(self, names: PropertyNames) -> PropertyNames:
+        """
+        Select the names `collect_properties` cannot collect on this microscope.
+
+        Args:
+            names: The names of the properties to collect.
+
+        Returns:
+            The names it would skip, e.g. a manufacturer property this
+            microscope does not have.
+        """
+        microscope_names = {
+            *MicroscopeProperties.model_fields,
+            *self._control.manufacturer_prop_names,
+        }
+        beam_names = set(BeamProperties.model_fields)
+        return PropertyNames(
+            microscope=[n for n in names.microscope if n not in microscope_names],
+            electron_beam=[n for n in names.electron_beam if n not in beam_names],
+            ion_beam=[n for n in names.ion_beam if n not in beam_names],
         )
 
     @contextmanager

@@ -10,6 +10,7 @@ This is the only place where the application layer's services are created.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from fibsem_maestro.ui.app.action_problems import ActionProblems
 from fibsem_maestro.ui.app.action_status import ActionStatus
 from fibsem_maestro.ui.app.audit import SettingsAudit
 from fibsem_maestro.ui.app.commands import AppCommands
@@ -166,8 +167,9 @@ def compose(
     validity = FormValidity()
     catalogs = seed.catalogs
     audit = SettingsAudit(session, catalogs)
-    readiness = Readiness(session, run, tasks, validity, audit)
-    status = ActionStatus(session, run, tasks)
+    problems = ActionProblems(session, run, tasks, validity, audit)
+    readiness = Readiness(session, problems)
+    status = ActionStatus(session, run, problems)
     previews = PreviewService(session, tasks)
     commands = AppCommands(
         session, run, tasks, previews, policy, readiness, user_config, files

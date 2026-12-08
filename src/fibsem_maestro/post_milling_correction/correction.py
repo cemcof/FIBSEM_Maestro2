@@ -183,11 +183,9 @@ class PostMillingCorrection(
         if beam is None:
             return [_no_beam_message(target)]
 
-        collected = _collected(target, beam)
         return [
             f"'{target.name}' does not collect '{name}', so it cannot be corrected."
-            for name in self._corrected_property_names()
-            if name not in collected
+            for name in target.uncollected(self._corrected_property_names(), beam)
         ]
 
     def _corrected_property_names(self) -> list[str]:
@@ -334,12 +332,6 @@ class PostMillingCorrection(
 def _no_beam_message(target: Action) -> str:
     """The problem of a corrected action that works on no beam (e.g. an adjust-props)."""
     return f"'{target.name}' works on no beam, so it cannot be corrected."
-
-
-def _collected(target: Action, beam: BeamType) -> list[str]:
-    """The names of the properties an action collects on a beam."""
-    names = target.props_to_collect
-    return getattr(names, GlobalProperties().get_properties_attr_name(beam))
 
 
 def _not_stored(

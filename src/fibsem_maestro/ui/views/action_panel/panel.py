@@ -13,6 +13,7 @@ from fibsem_maestro.ui.actions_ui.spec import (
     ToolContext,
     ui_spec_for,
 )
+from fibsem_maestro.ui.forms.issues import FieldIssue, Severity
 from fibsem_maestro.ui.views.action_panel.header import (
     ActionHeader,
     ActionHeaderViewData,
@@ -37,6 +38,13 @@ if TYPE_CHECKING:
     from fibsem_maestro.ui.app.session import WorkflowSession
     from fibsem_maestro.ui.composition import FormContexts
     from fibsem_maestro.ui.forms.builder import Form, FormBuilder
+
+
+PROPERTIES_TO_COLLECT = "properties_to_collect"
+"""Path of the settings field the collection issues are shown below."""
+
+COLLECTION_ISSUE = "collection"
+"""Source key of the collection issues on that field."""
 
 
 class ActionPanel(QWidget):
@@ -149,6 +157,7 @@ class ActionPanel(QWidget):
 
         # a fresh form may already show an error
         validity.set_has_errors(action, self._form.has_errors())
+        self._show_collection_issues()
         self._on_permissions_changed(policy.permissions)
 
         # the header also follows the slice (status, reset) and the run state,
@@ -213,6 +222,9 @@ class ActionPanel(QWidget):
             (self._session.workflow_reset, self._on_workflow_reset),
             (self._run.state_changed, self._render_header),
             (self._status.changed, self._render_header),
+            # the indicators change with the action's problems, which include
+            # its collection issues
+            (self._status.changed, self._show_collection_issues),
         )
 
     def _header_data(self) -> ActionHeaderViewData:
@@ -221,6 +233,21 @@ class ActionPanel(QWidget):
             self._policy.permissions,
             self._action.has_stored_properties(),
             tuple(self._tools.values()),
+        )
+
+    def _show_collection_issues(self, *_: object) -> None:
+        """
+        Show the action's collection issues below its properties to collect.
+
+        Drawn as a warning: the value is valid and saved, and an error would
+        count as an invalid form. The action's mark and the run readiness
+        report the issues as errors.
+        """
+        issues = self._action.collection_issues()
+        self._form.set_field_issue(
+            PROPERTIES_TO_COLLECT,
+            COLLECTION_ISSUE,
+            FieldIssue(Severity.WARNING, "\n".join(issues)) if issues else None,
         )
 
     def _render_header(self, *_: object) -> None:

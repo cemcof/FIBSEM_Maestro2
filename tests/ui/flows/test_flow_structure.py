@@ -23,6 +23,7 @@ from gui_testkit.driving import (
 from gui_testkit.workflows import simulated_workflow
 
 from fibsem_maestro.serializer.yaml_serializer import YamlSerializer
+from fibsem_maestro.ui.app.action_status import ActionMark
 from fibsem_maestro.ui.app.files import WorkflowFiles
 from fibsem_maestro.ui.app.run_state import AppState
 from fibsem_maestro.ui.app.session import WorkflowSession
@@ -275,7 +276,7 @@ def test_flow_reset_after_a_run_returns_everything_to_slice_zero(
     slices = sorted(p.name for p in (app.session.workflow_dir / "first").iterdir())
     assert slices == ["slice_0000"]
     for action in (first, second):
-        assert not item_of(app, action).check_mark.is_on
+        assert item_of(app, action).mark.mark is ActionMark.NONE
         assert not item_of(app, action).arrow.is_on
     run_button = app.window.top_bar.run_button
     assert not run_button.isEnabled()

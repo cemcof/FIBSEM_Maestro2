@@ -62,7 +62,8 @@ class AuditIssue:
     One problem the audit found.
 
     Attributes:
-        action: The action whose settings (or whose rule, as parent) have the problem.
+        action: The action whose settings have the problem; for a rule issue,
+            the parent, or the dependent that does not collect what it receives.
         where: The field path, e.g. "pattern type" or "criterion -> mask", or
             "propagation rule".
         message: Exactly the text the form shows, e.g. "A value is required.".
@@ -81,7 +82,8 @@ class SettingsAudit:
     """
     Finds, without building any widget, the errors fresh settings forms would show.
 
-    Also reports propagation rules that would fail at run time. The walk follows
+    Also reports propagation rules that would fail at run time, or whose
+    dependents would not keep what they receive. The walk follows
     the form's structure (nested objects, the selected variant of each union,
     present optional values, list items) and uses the same `choices_for` as the
     editors.
@@ -145,6 +147,11 @@ class SettingsAudit:
         if parent is None:
             return []
 
+        dependents = [
+            action
+            for name in dict.fromkeys(rule.dependent_names)
+            if (action := self._session.action_named(name)) is not None
+        ]
         issues: list[AuditIssue] = []
         collected = parent.props_to_collect
         for fi in get_field_infos(PropertyNames):
@@ -169,6 +176,20 @@ class SettingsAudit:
                             f"'{prop}' is not available on this microscope.",
                         )
                     )
+
+                # a dependent that does not collect a property drops it from
+                # its next props, so it keeps it for one slice only
+                for dependent in dependents:
+                    if prop not in getattr(dependent.props_to_collect, fi.name):
+                        issues.append(
+                            AuditIssue(
+                                dependent,
+                                RULE_WHERE,
+                                f"'{prop}' is propagated to '{dependent.name}' from "
+                                f"'{parent.name}', but '{dependent.name}' does not "
+                                "collect it.",
+                            )
+                        )
         return issues
 
 

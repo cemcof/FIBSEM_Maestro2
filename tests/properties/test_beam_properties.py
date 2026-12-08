@@ -46,3 +46,9 @@ def test_beam_properties_get_property_names_returns_all_set_fields():
         "detector_contrast",
         "detector_brightness",
     }
+
+
+def test_beam_properties_get_property_names_includes_extra_properties() -> None:
+    props = BeamProperties(working_distance=4e6, **{"vendor.focus": 1.0})
+
+    assert set(props.get_property_names()) == {"working_distance", "vendor.focus"}

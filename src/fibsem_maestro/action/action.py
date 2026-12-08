@@ -18,7 +18,7 @@ from fibsem_maestro.logging.logging import with_logging_context
 from fibsem_maestro.settings.dynamic_default import unavailable_defaults
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Generator, Iterable, Sequence
 
     from fibsem_maestro.action_context.action_context import ActionContext
     from fibsem_maestro.microscope.abstract_control.beam_control import BeamControl
@@ -30,6 +30,30 @@ if TYPE_CHECKING:
     from fibsem_maestro.settings.reactive import ChangePath
     from fibsem_maestro.store.props.props_store import PropsStore
     from fibsem_maestro.workflow.actions import Actions
+
+
+_SECTION_LABELS = {
+    "microscope": "microscope",
+    "electron_beam": "electron beam",
+    "ion_beam": "ion beam",
+}
+"""How each section of the property names is named in messages."""
+
+
+def _sections(names: PropertyNames) -> list[tuple[str, list[str]]]:
+    """The `(section, names)` pairs of property names, in a fixed order."""
+    return [(section, list(getattr(names, section))) for section in _SECTION_LABELS]
+
+
+def _section_of(beam: BeamType | None) -> str:
+    """The section of property names holding a beam's properties; None for the microscope."""
+    match beam:
+        case None:
+            return "microscope"
+        case BeamType.ELECTRON:
+            return "electron_beam"
+        case BeamType.ION:
+            return "ion_beam"
 
 
 class LinkedActions(ABC):
@@ -168,6 +192,71 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
         """
         return self._default_issues()
 
+    @final
+    def collection_issues(self) -> list[str]:
+        """
+        Report properties the action cannot collect, and stored properties that differ from those it collects.
+
+        The stored properties are what the action applies, and the properties it
+        collects are what it produces and propagates; any difference between
+        them needs a new Prepare. Cheap: reads the props file only.
+
+        Returns:
+            Human-readable problems; empty if there are none. Nothing is
+            compared while no properties are stored.
+        """
+        wanted = self.props_to_collect
+        unavailable = self._microscope.uncollectable_properties(wanted)
+        issues = [
+            f"'{name}' ({_SECTION_LABELS[section]}) cannot be collected on this microscope."
+            for section, names in _sections(unavailable)
+            for name in names
+        ]
+
+        if (stored := self._stored_properties()) is None:
+            return issues
+        stored_names = stored.get_property_names()
+
+        added: list[str] = []
+        removed: list[str] = []
+        for section, names in _sections(wanted):
+            have = set(getattr(stored_names, section))
+            skipped = set(getattr(unavailable, section))
+            label = _SECTION_LABELS[section]
+            added.extend(
+                f"'{n}' ({label})" for n in names if n not in have and n not in skipped
+            )
+        for section, names in _sections(stored_names):
+            collected = set(getattr(wanted, section))
+            label = _SECTION_LABELS[section]
+            removed.extend(f"'{n}' ({label})" for n in names if n not in collected)
+
+        if added or removed:
+            changes = []
+            if added:
+                changes.append(f"added {', '.join(added)}")
+            if removed:
+                changes.append(f"removed {', '.join(removed)}")
+            issues.append(
+                "The properties to collect changed since it was prepared "
+                f"({'; '.join(changes)}); prepare it again."
+            )
+        return issues
+
+    def uncollected(self, names: Iterable[str], beam: BeamType | None) -> list[str]:
+        """
+        Select the names of properties the action does not collect.
+
+        Args:
+            names: Property names.
+            beam: The beam of the properties; None for the microscope's own.
+
+        Returns:
+            The names, in order, missing from the action's properties to collect.
+        """
+        collected = getattr(self.props_to_collect, _section_of(beam))
+        return [name for name in names if name not in collected]
+
     def _default_issues(self) -> list[str]:
         """
         Report the settings fields following a dynamic default that cannot be computed.
@@ -213,14 +302,24 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
             beam, or none are stored or they cannot be read.
         """
         beam = self.beam_type
-        if beam is None or not self.has_stored_properties():
+        if beam is None or (props := self._stored_properties()) is None:
+            return None
+        return getattr(props, props.get_properties_attr_name(beam))
+
+    def _stored_properties(self) -> GlobalProperties | None:
+        """
+        The properties stored for the current slice, read without logging.
+
+        Returns:
+            The properties, or None if none are stored or they cannot be read.
+        """
+        if not self.has_stored_properties():
             return None
         try:
-            props = self._ctx.props_store.read("props.yaml")
+            return self._ctx.props_store.read("props.yaml")
         # a validation error of the props file is a ValueError
         except OSError, ValueError:
             return None
-        return getattr(props, props.get_properties_attr_name(beam))
 
     def completion_reason(self) -> str | None:
         """

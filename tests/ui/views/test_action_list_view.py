@@ -26,7 +26,8 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QAbstractItemView, QDialogButtonBox
 
 from fibsem_maestro.action.registry import ACTION_REGISTRY
-from fibsem_maestro.ui.app.action_status import ActionIndicator
+from fibsem_maestro.settings.property_names import PropertyNames
+from fibsem_maestro.ui.app.action_status import ActionIndicator, ActionMark
 from fibsem_maestro.ui.app.files import WorkflowFiles
 from fibsem_maestro.ui.app.run_state import AppState
 from fibsem_maestro.ui.app.session import WorkflowSession
@@ -59,16 +60,35 @@ def test_action_item_view_shows_the_badge_only_with_dependents(
 ) -> None:
     action = add_action(ANY_TYPE, "first")
 
-    alone = action_item_view(action, ActionIndicator(True, False, 7), [])
-    parent = action_item_view(action, ActionIndicator(False, True, 0), ["a", "b"])
+    alone = action_item_view(
+        action, ActionIndicator(ActionMark.PREPARED, (), False, 7), []
+    )
+    parent = action_item_view(
+        action, ActionIndicator(ActionMark.NONE, (), True, 0), ["a", "b"]
+    )
 
     assert alone.name == "first"
     assert alone.badge_text is None
     assert "7" in alone.name_tooltip
-    assert (alone.prepared, alone.next_to_run) == (True, False)
+    assert (alone.mark, alone.next_to_run) == (ActionMark.PREPARED, False)
     assert parent.badge_text == "→2"
     assert "a" in parent.badge_tooltip and "b" in parent.badge_tooltip
-    assert (parent.prepared, parent.next_to_run) == (False, True)
+    assert (parent.mark, parent.next_to_run) == (ActionMark.NONE, True)
+
+
+def test_action_item_view_lists_the_problems_in_the_mark_tooltip(
+    add_action: Callable[..., Action],
+) -> None:
+    action = add_action(ANY_TYPE, "first")
+    problems = ("Error: first problem", "Warning: second problem")
+
+    data = action_item_view(
+        action, ActionIndicator(ActionMark.ERROR, problems, False, 0), []
+    )
+
+    assert data.mark is ActionMark.ERROR
+    assert "first problem" in data.mark_tooltip
+    assert "second problem" in data.mark_tooltip
 
 
 def test_action_list_add_dialog_adds_and_selects_the_new_action(
@@ -269,11 +289,11 @@ def test_action_list_structure_is_locked_while_interrupted(
 
 def test_action_list_indicators_follow_the_run(qtbot: QtBot, app: Composition) -> None:
     first = app.commands.add_action(RUNNABLE_ACTION, "first")
-    assert not item_of(app, first).check_mark.is_on
+    assert item_of(app, first).mark.mark is ActionMark.NONE
 
     prepare(qtbot, app.commands, app.tasks, first)
     add_prepared(qtbot, app, "second")
-    assert item_of(app, first).check_mark.is_on
+    assert item_of(app, first).mark.mark is ActionMark.PREPARED
     # no arrow while editing
     assert not any(item_of(app, a).arrow.is_on for a in app.session.actions)
 
@@ -285,6 +305,21 @@ def test_action_list_indicators_follow_the_run(qtbot: QtBot, app: Composition) -
     arrows = [item_of(app, a).arrow.is_on for a in app.session.actions]
     assert arrows == [a is next_action for a in app.session.actions]
     assert str(next_action.ctx.slice) in item_of(app, next_action).name_label.toolTip()
+
+
+def test_action_list_marks_an_action_with_an_error_and_names_it(
+    qtbot: QtBot, app: Composition
+) -> None:
+    action = add_prepared(qtbot, app, "action")
+
+    action.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    app.session.commit_settings(action)
+
+    mark = item_of(app, action).mark
+    assert mark.mark is ActionMark.ERROR
+    assert "working_distance" in mark.toolTip()
 
 
 def test_action_list_badge_follows_the_rules(app: Composition) -> None:

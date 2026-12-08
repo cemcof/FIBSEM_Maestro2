@@ -178,6 +178,12 @@ class SimulatedBeamControl(BeamControl):
     @detector_contrast.setter
     def detector_contrast(self, value: float) -> None:
         self._txt_log.debug(f"Setting detector contrast: {value}.")
+        low, high = self.limits("detector_contrast")
+        # as a real microscope, refuse a value out of range
+        if not low <= value <= high:
+            raise MicroscopeError(
+                f"Detector contrast out of range: {value} (limits: {low}, {high})"
+            )
         self._detector_contrast = value
 
     @property
