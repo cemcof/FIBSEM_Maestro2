@@ -3,8 +3,6 @@
 
 """Invalid values in live forms: shown and attributed, never written, and reported as validity."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit.forms import editor_at, field_at, messages, optional_checkbox

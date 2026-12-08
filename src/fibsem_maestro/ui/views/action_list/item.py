@@ -3,8 +3,6 @@
 
 """One item of the action list: indicators, name (renamable inline), badge and subtitle."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

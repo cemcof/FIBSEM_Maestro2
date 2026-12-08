@@ -1,8 +1,6 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-from __future__ import annotations
-
 from enum import Enum, StrEnum
 from pathlib import Path
 

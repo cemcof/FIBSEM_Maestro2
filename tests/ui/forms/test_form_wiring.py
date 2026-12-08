@@ -3,8 +3,6 @@
 
 """Cross-field wiring: area-selector overlays fed by other fields, and unresolved references."""
 
-from __future__ import annotations
-
 import dataclasses
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any

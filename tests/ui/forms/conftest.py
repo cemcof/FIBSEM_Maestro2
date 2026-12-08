@@ -3,8 +3,6 @@
 
 """Fixtures of the form tests: a form context for the synthetic settings, and a form maker."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 
 import pytest

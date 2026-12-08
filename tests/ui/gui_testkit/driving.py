@@ -3,8 +3,6 @@
 
 """Driving the composed main window as a user would: dialogs, the list, tools, runs."""
 
-from __future__ import annotations
-
 import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar

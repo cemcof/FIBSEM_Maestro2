@@ -9,8 +9,6 @@ bounded by lowering `Workflow.MAX_SLICE`; an action error is produced by storing
 props the microscope refuses to apply (`store_unappliable_props`).
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

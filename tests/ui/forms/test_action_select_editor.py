@@ -3,8 +3,6 @@
 
 """The action selector follows its action catalog: types, additions, removals and renames."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

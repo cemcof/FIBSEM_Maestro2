@@ -11,9 +11,6 @@ is registered as an action.
 
 `KitchenSink` holds one field of every editor kind the default editor registry
 builds; when a new editor kind is added, add a field using it here.
-
-No `from __future__ import annotations` here: the `choices` lambdas inside
-string annotations would be compiled without this module's names.
 """
 
 from enum import Enum

@@ -11,8 +11,6 @@ wrapping and connects the request's `on_change` itself, using `optional_wrap`
 and `connect_leaf`.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol

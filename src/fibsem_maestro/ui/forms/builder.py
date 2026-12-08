@@ -9,8 +9,6 @@ on its own (`FieldCommitter`). A *detached* form edits no object and is read
 with `DetachedForm.value()`.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 
 from PyQt6 import sip

@@ -3,8 +3,6 @@
 
 """The application layer and the composed main window, built and shut down for tests."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

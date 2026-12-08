@@ -3,8 +3,6 @@
 
 """Whether the workflow may run (start, resume, continue), and why not."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

@@ -3,8 +3,6 @@
 
 """Real workflows on the simulated microscope."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.action_context.file import FileActionContext

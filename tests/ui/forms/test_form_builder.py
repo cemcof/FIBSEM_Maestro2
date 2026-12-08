@@ -3,8 +3,6 @@
 
 """Building live and detached forms, where their edits are committed, and disposing them."""
 
-from __future__ import annotations
-
 import copy
 import dataclasses
 from typing import TYPE_CHECKING

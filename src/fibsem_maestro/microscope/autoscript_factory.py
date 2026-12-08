@@ -5,8 +5,6 @@
 Registers the Autoscript microscope control without importing Autoscript.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.core.errors import AutoscriptNotAvailableError

@@ -3,8 +3,6 @@
 
 """The serial runner of GUI-initiated microscope work."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeVar
 

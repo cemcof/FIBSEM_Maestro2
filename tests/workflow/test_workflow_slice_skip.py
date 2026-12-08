@@ -3,8 +3,6 @@
 
 """Skipping the rest of a slice at the user's request: what runs, what is carried over, and when a pause comes."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

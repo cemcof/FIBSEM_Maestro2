@@ -3,8 +3,6 @@
 
 """Re-checks an area selector's image for staleness whenever the settings change."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

@@ -3,8 +3,6 @@
 
 """The dialog editing the microscope settings that do not affect the connection."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QDialog, QPushButton, QVBoxLayout, QWidget

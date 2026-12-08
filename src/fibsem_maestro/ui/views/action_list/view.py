@@ -3,8 +3,6 @@
 
 """The ordered list of the workflow's actions, with add, remove, duplicate, reorder and rename."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import QModelIndex, QPoint, Qt, pyqtSignal

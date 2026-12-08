@@ -3,8 +3,6 @@
 
 """The microscope settings dialog, the action-error dialog and the workflow-error dialog."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit import TIMEOUT_MS

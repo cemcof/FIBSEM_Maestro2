@@ -3,8 +3,6 @@
 
 """The start-up dialog: new and resumed workflows, connecting on a thread, e-mail settings."""
 
-from __future__ import annotations
-
 import threading
 from typing import TYPE_CHECKING
 

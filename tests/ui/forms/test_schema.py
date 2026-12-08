@@ -3,8 +3,6 @@
 
 """The Qt-free description of settings classes: field infos, choices and validation helpers."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Any
 

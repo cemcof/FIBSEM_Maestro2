@@ -3,8 +3,6 @@
 
 """The editor of one propagation rule: its dependents and the properties it propagates."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt, pyqtSignal

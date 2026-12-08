@@ -3,8 +3,6 @@
 
 """The header of an action panel: name, type, beam and the tool buttons."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

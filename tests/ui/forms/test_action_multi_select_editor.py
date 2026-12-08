@@ -3,8 +3,6 @@
 
 """The multiple action selector follows its catalog and never drops a link silently."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

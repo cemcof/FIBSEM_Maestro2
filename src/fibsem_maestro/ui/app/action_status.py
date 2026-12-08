@@ -3,8 +3,6 @@
 
 """Per-action indicators of the action list: check mark, arrow and slice."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

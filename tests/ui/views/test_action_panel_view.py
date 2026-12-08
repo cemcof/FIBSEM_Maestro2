@@ -3,8 +3,6 @@
 
 """The action panel: header tools, settings form, read-only states, the panel cache and `ACTION_UI`."""
 
-from __future__ import annotations
-
 import dataclasses
 from typing import TYPE_CHECKING, Any
 

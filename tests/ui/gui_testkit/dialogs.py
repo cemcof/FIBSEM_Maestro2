@@ -3,8 +3,6 @@
 
 """Stand-ins for everything that would block a test or end the process."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 

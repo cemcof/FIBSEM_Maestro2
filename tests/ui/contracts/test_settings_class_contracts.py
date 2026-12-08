@@ -11,8 +11,6 @@ names in the rule editor. The values come from the simulated microscope or
 from the catalogs, never from field names written here.
 """
 
-from __future__ import annotations
-
 import copy
 from typing import TYPE_CHECKING, Any
 

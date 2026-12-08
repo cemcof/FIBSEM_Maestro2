@@ -3,8 +3,6 @@
 
 """Every field editor kind: its value, optional wrapping, unions, lists, ranges and read-only."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 
 import pytest

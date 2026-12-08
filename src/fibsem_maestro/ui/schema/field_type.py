@@ -3,8 +3,6 @@
 
 """The kinds of field types a form can edit (bool, numbers, enums, models, unions, lists, ...)."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 

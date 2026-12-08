@@ -3,8 +3,6 @@
 
 """The bar at the top of the main window: workflow buttons, run control and state."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal

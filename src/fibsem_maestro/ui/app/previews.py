@@ -3,8 +3,6 @@
 
 """Acquisition of the images area selectors draw on."""
 
-from __future__ import annotations
-
 from functools import partial
 from typing import TYPE_CHECKING
 

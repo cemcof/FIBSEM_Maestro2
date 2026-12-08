@@ -8,8 +8,6 @@ Being a `conftest.py` in a directory without `__init__.py`, this file puts
 `tests/ui` on `sys.path`, so tests import their helpers as `gui_testkit`.
 """
 
-from __future__ import annotations
-
 import os
 
 # GUI tests never need a display; set before anything creates a QApplication

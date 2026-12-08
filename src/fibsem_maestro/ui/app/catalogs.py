@@ -3,8 +3,6 @@
 
 """What the connected microscope offers to choose from, read once per session."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 

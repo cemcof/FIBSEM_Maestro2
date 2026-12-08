@@ -9,8 +9,6 @@ An overlay kind (`AreaOverlay`) turns runtime values read from the form
 size into a decoration. New kinds are added with `OVERLAYS.add`.
 """
 
-from __future__ import annotations
-
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence

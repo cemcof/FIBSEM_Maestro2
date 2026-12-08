@@ -7,8 +7,6 @@ On the composed main window: add, prepare, run, pause, edit while paused, resume
 A run that ends by itself is in `test_flow_milling_end.py`.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit import TIMEOUT_MS

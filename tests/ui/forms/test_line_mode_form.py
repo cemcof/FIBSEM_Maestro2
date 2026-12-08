@@ -3,8 +3,6 @@
 
 """The line-mode settings in a form: the lines per value follow their default."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit.forms import children

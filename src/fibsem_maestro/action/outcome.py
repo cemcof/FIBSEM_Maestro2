@@ -1,7 +1,6 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 

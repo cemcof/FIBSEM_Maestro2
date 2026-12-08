@@ -3,8 +3,6 @@
 
 """The contract every field editor implements."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 

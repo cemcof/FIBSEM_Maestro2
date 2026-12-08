@@ -3,8 +3,6 @@
 
 """The slice overlay of an area selector: where the next slice is highlighted."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

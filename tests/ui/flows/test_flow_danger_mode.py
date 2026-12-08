@@ -3,8 +3,6 @@
 
 """Danger mode unlocks settings and Edit while the workflow runs, and nothing else."""
 
-from __future__ import annotations
-
 import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING

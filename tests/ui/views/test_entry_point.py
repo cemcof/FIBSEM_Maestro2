@@ -3,8 +3,6 @@
 
 """`fibsem_maestro.main.main()`: crash log location, the start-up dialog, the main window."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 

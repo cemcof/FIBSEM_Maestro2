@@ -3,8 +3,6 @@
 
 """A sharpness value together with the direction in which it improves."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING

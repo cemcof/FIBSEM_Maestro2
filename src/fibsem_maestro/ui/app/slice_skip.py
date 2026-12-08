@@ -3,8 +3,6 @@
 
 """What skipping the rest of the current slice would do, and when it is possible."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

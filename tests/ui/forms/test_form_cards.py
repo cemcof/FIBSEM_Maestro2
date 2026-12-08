@@ -3,8 +3,6 @@
 
 """Groups are cards titled by their field, labels start with the titles, inputs breathe, multi-selects are checklists."""
 
-from __future__ import annotations
-
 from itertools import pairwise
 from typing import TYPE_CHECKING, Annotated
 

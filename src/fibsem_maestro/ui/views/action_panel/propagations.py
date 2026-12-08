@@ -3,8 +3,6 @@
 
 """The "Propagations" group of an action panel: one editor per rule of the action."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QPushButton, QSizePolicy, QVBoxLayout, QWidget

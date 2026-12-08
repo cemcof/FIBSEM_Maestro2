@@ -3,8 +3,6 @@
 
 """`EditPolicy` and `permissions_for`: every enable/disable rule."""
 
-from __future__ import annotations
-
 import itertools
 from typing import TYPE_CHECKING
 

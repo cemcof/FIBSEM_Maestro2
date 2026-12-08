@@ -10,8 +10,6 @@ whose value is not among the editor's choices (the editor then reads None),
 and an area selector holding fewer areas than its minimum.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 

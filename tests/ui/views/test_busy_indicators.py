@@ -3,8 +3,6 @@
 
 """The building page shown while a panel is built, and the busy arc of a running tool."""
 
-from __future__ import annotations
-
 import dataclasses
 import threading
 import time

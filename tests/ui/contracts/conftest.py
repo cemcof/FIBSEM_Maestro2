@@ -3,8 +3,6 @@
 
 """Fixtures of the contract tests: the form contexts the application builds, with a recording logger."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from typing import TYPE_CHECKING
 

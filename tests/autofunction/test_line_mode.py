@@ -9,8 +9,6 @@ the frame is scanned line by line meanwhile, so each line shows the beam
 state and the working distance at the moment it was scanned.
 """
 
-from __future__ import annotations
-
 import contextlib
 from dataclasses import dataclass, field
 from types import SimpleNamespace

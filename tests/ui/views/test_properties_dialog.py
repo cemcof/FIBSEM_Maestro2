@@ -3,8 +3,6 @@
 
 """The dialog showing stored properties in a form."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.properties.beam_properties import BeamProperties

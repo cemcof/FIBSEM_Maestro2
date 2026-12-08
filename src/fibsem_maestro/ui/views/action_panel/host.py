@@ -3,8 +3,6 @@
 
 """The stack showing the selected action's panel, keeping a panel per action shown so far."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import Qt

@@ -3,8 +3,6 @@
 
 """The log panel: `LogReader` over log files in `tmp_path`, and the view's slice, source and level choices."""
 
-from __future__ import annotations
-
 import logging
 from typing import TYPE_CHECKING
 

@@ -8,8 +8,6 @@ Right-clicking such a field (or its label) offers "Reset to default (…)",
 which makes the field follow its computed default again.
 """
 
-from __future__ import annotations
-
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 

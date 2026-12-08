@@ -26,8 +26,6 @@ Sources are parsed with `ast`, never imported; every file found is checked, so n
 modules are covered automatically. Each checker is also tested on a synthetic source.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 

@@ -3,8 +3,6 @@
 
 """The panel showing one action: header with tools, settings form, sections, propagation rules."""
 
-from __future__ import annotations
-
 import contextlib
 from typing import TYPE_CHECKING
 

@@ -3,8 +3,6 @@
 
 """Which editor edits which field: registration, duplicates and the text-area fallback."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Annotated, Any
 
 import pytest

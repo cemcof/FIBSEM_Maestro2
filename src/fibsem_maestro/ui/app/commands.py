@@ -3,8 +3,6 @@
 
 """Every user intent: the only way views change anything."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 
 from fibsem_maestro.logging.text.file import close_all_log_files

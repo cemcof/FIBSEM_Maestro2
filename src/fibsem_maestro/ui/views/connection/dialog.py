@@ -3,8 +3,6 @@
 
 """The start-up dialog: connect to the microscope and start or resume a workflow."""
 
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING
 

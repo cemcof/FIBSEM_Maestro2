@@ -3,8 +3,6 @@
 
 """The arc marking work in progress, and showing it while work blocks the event loop."""
 
-from __future__ import annotations
-
 import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING

@@ -8,8 +8,6 @@ This flow belongs to `Milling`, the reference action that ends an acquisition
 (`completion_reason`), so it uses that action and its settings by name.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

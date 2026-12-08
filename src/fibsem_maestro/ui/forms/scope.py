@@ -3,8 +3,6 @@
 
 """Per-build state of a form, and the position of the object being built."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar
 

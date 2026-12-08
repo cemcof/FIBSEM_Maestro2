@@ -3,8 +3,6 @@
 
 """Every enable/disable rule of the GUI, in one place."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

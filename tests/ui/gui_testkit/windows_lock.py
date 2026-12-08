@@ -3,8 +3,6 @@
 
 """Windows' refusal to delete open files, reproduced on Linux (for `WorkflowFiles(delete=...)`)."""
 
-from __future__ import annotations
-
 import os
 import shutil
 import sys

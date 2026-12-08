@@ -3,8 +3,6 @@
 
 """Put the application layer into situations that are hard to reach otherwise."""
 
-from __future__ import annotations
-
 import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING

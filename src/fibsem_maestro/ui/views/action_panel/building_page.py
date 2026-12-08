@@ -3,8 +3,6 @@
 
 """The page shown in place of an action's panel while the panel is built."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QRectF

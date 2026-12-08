@@ -3,8 +3,6 @@
 
 """What a set of drift-correction templates was acquired for."""
 
-from __future__ import annotations
-
 import math
 from typing import Annotated, Literal
 

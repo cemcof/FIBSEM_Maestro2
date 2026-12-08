@@ -3,8 +3,6 @@
 
 """The top bar: what `top_bar_view` decides, and the widget's buttons, dialogs and danger toggle."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

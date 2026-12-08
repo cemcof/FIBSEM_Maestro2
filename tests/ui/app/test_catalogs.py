@@ -3,8 +3,6 @@
 
 """`MicroscopeCatalogs`: the microscope's choice lists, read once per session."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.logging.text.memory import MemoryTextLogger

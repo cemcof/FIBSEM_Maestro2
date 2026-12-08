@@ -3,8 +3,6 @@
 
 """`WorkflowSession`: the structure invariants I1–I11 and their persistence."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

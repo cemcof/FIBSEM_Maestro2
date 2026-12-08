@@ -3,8 +3,6 @@
 
 """The main window: top bar, action list, action panel and log panel; run errors; exit."""
 
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING
 

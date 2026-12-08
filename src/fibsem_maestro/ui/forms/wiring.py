@@ -13,8 +13,6 @@ the innermost enclosing scope out to the root. The walk goes through
 implementing those takes part.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial

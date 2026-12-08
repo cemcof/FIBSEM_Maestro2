@@ -8,8 +8,6 @@ Commands that start microscope work refuse through a handle emitting `failed`;
 every other command raises `NotAllowedError`.
 """
 
-from __future__ import annotations
-
 import shutil
 from typing import TYPE_CHECKING
 

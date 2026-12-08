@@ -3,8 +3,6 @@
 
 """The last microscope and e-mail profiles, remembered between sessions."""
 
-from __future__ import annotations
-
 import contextlib
 from typing import TYPE_CHECKING, Annotated, Literal
 

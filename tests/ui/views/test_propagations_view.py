@@ -3,8 +3,6 @@
 
 """The propagation rules editor of an action panel, against the session's rules."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

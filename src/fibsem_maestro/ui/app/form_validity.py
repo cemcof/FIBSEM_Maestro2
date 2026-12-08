@@ -3,8 +3,6 @@
 
 """Which actions' settings forms currently show an error."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, pyqtSignal

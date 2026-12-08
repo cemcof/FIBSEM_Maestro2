@@ -3,8 +3,6 @@
 
 """Helpers for driving built settings forms, and stand-ins for the ports forms use."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal

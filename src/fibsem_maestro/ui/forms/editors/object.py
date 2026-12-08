@@ -3,8 +3,6 @@
 
 """Editor of an object's fields, laid out as a labelled grid."""
 
-from __future__ import annotations
-
 import dataclasses
 from dataclasses import dataclass
 from functools import partial

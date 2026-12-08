@@ -3,8 +3,6 @@
 
 """Builds the area selector of an AREA_SELECT field, with its context providers."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from fibsem_maestro.core.beam_type import BeamType

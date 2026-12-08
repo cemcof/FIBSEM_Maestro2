@@ -3,8 +3,6 @@
 
 """Writes a field of a live object from its editor, after validating it."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError

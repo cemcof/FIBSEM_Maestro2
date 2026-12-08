@@ -3,8 +3,6 @@
 
 """Dynamic defaults follow their sources, are marked "auto" and can be followed again; read-only values are grey."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Annotated, Any
 
 import pytest

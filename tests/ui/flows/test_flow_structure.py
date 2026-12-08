@@ -3,8 +3,6 @@
 
 """Rename, remove, duplicate, reorder, import, new workflow and reset, as a user does them."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit import TIMEOUT_MS

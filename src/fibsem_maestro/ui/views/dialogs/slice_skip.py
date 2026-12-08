@@ -3,8 +3,6 @@
 
 """The confirmation of skipping the rest of the current slice."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QMessageBox

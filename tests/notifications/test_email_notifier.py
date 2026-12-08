@@ -1,4 +1,5 @@
-from __future__ import annotations
+# Released under GPL-3.0 License.
+# Copyright (c) 2024-2026 CEMCOF
 
 import smtplib
 from typing import TYPE_CHECKING, Any, ClassVar, Self

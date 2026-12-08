@@ -3,8 +3,6 @@
 
 """`UserConfig`: the remembered microscope and e-mail profiles."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

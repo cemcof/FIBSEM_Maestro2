@@ -3,8 +3,6 @@
 
 """`Readiness`, `assess_readiness` and `readiness_tooltip`: why Run is disabled."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

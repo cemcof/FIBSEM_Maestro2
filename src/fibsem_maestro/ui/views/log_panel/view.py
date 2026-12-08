@@ -3,8 +3,6 @@
 
 """The bottom panel streaming the per-slice log files of the selected sources."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QTimer

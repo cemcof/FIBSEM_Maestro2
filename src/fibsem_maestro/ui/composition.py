@@ -7,8 +7,6 @@ The composition root: constructs every service and view of the main window and w
 This is the only place where the application layer's services are created.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

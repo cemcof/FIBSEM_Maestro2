@@ -3,8 +3,6 @@
 
 """Defaults computed from stored properties: the detail band, the working-distance range."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

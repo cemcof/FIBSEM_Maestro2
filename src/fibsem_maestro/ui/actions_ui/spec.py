@@ -16,8 +16,6 @@ Modules under `ui/actions_ui/` are imported with the package, so registering
 at module level is enough.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 

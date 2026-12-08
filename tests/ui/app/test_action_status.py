@@ -3,8 +3,6 @@
 
 """`ActionStatus` and `indicators_for`: the check mark, arrow and slice of each list item."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

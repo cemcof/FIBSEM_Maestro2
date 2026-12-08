@@ -3,8 +3,6 @@
 
 """An action failing during a run, answered in the error dialog; recovery after editing."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit import TIMEOUT_MS

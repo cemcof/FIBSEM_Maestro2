@@ -9,8 +9,6 @@ settings, so a new action is covered without any change here. Nothing below
 may name a field of a real settings class.
 """
 
-from __future__ import annotations
-
 import copy
 from typing import TYPE_CHECKING, Any
 

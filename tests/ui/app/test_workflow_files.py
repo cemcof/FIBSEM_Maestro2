@@ -3,8 +3,6 @@
 
 """`WorkflowFiles`: deleting workflow data, with Windows' locking semantics in mind."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

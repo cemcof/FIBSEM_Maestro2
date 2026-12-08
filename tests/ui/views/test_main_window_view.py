@@ -3,8 +3,6 @@
 
 """The main window: its parts, selection routing, the error dialogs and closing."""
 
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING
 

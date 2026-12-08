@@ -3,8 +3,6 @@
 
 """The action list: item view data, add, selection, inline rename, context menu, locks, indicators."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit.app import prepare, wait_for_state

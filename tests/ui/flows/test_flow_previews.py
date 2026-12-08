@@ -8,8 +8,6 @@ An area selector's Load acquires through the real `PreviewService` on the task t
 its defaults once prepared.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from gui_testkit import TIMEOUT_MS

@@ -3,8 +3,6 @@
 
 """Every field of a form gets the height it needs, in nested groups too."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

@@ -9,8 +9,6 @@ these tests follow the settings as they change. Behaviour no registered action h
 today (an optional link, list items) uses a small synthetic action.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Annotated
 
 import pytest
