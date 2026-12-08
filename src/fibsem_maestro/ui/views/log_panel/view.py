@@ -1,20 +1,25 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-"""The bottom panel streaming the per-slice log files of the selected sources."""
+"""The bottom panel: the per-slice logs, or the images, of the selected sources."""
 
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from fibsem_maestro.ui.views.log_panel.image_browser import ImageBrowser
+from fibsem_maestro.ui.views.log_panel.images import find_images
 from fibsem_maestro.ui.views.log_panel.parsing import LEVEL_COLORS, LEVELS, level_value
 from fibsem_maestro.ui.views.log_panel.reader import WORKFLOW_SOURCE, LogReader
 
@@ -29,6 +34,15 @@ CURRENT = "current"
 ALL = "all"
 """Source choice merging every source."""
 
+_MODE_BUTTON_STYLE = (
+    "QToolButton { padding: 3px; }"
+    "QToolButton:checked { background: #346792; color: white; font-weight: bold; }"
+)
+"""The Logs / Images switch: the chosen mode stands out."""
+
+_LOGS_PAGE = 0
+_IMAGES_PAGE = 1
+
 
 def _bold_label(text: str) -> QLabel:
     label = QLabel(text)
@@ -40,16 +54,19 @@ def _bold_label(text: str) -> QLabel:
 
 class LogPanel(QWidget):
     """
-    Bottom panel that streams per-slice log files from selected actions.
+    Bottom panel showing the per-slice logs or the images of the selected sources.
 
     Controls:
+        - Logs / Images: what the panel shows.
         - Slice selector: the current slice or any slice found on disk.
         - Source selector: all sources, one action, or the workflow.
-        - Level selector: minimum log level to display.
+        - Level selector (logs only): minimum log level to display.
 
     Log lines from all selected sources are merged and sorted by timestamp.
-    A timer polls the selected slice's files every second for new lines,
-    whichever slice is selected.
+    Images are listed by source, and the selected one is shown. A timer polls
+    the selected slice's files every second for new lines and images, whichever
+    slice is selected; while the slice is "current", the newest image is
+    selected as it appears (see `ImageBrowser`).
 
     Args:
         session: The workflow session (action names, directory, slice).
@@ -76,6 +93,27 @@ class LogPanel(QWidget):
         controls = QHBoxLayout()
         controls.setSpacing(8)
 
+        switch = QHBoxLayout()
+        switch.setSpacing(0)
+        self._mode_group = QButtonGroup(self)
+        self._logs_button = QToolButton()
+        self._logs_button.setText("Logs")
+        self._images_button = QToolButton()
+        self._images_button.setText("Images")
+        for page, button in (
+            (_LOGS_PAGE, self._logs_button),
+            (_IMAGES_PAGE, self._images_button),
+        ):
+            button.setCheckable(True)
+            button.setFixedWidth(72)
+            button.setStyleSheet(_MODE_BUTTON_STYLE)
+            self._mode_group.addButton(button, page)
+            switch.addWidget(button)
+        self._logs_button.setChecked(True)
+        self._mode_group.idClicked.connect(self._on_mode_chosen)
+        controls.addLayout(switch)
+        controls.addSpacing(12)
+
         controls.addWidget(_bold_label("Slice"))
         self._slice_combo = QComboBox()
         self._slice_combo.setMinimumWidth(100)
@@ -88,7 +126,8 @@ class LogPanel(QWidget):
         self._source_combo.currentIndexChanged.connect(self._refresh)
         controls.addWidget(self._source_combo)
 
-        controls.addWidget(_bold_label("Level"))
+        self._level_label = _bold_label("Level")
+        controls.addWidget(self._level_label)
         self._level_combo = QComboBox()
         for level in LEVELS:
             self._level_combo.addItem(level)
@@ -106,7 +145,14 @@ class LogPanel(QWidget):
         self._log_view.setStyleSheet(
             "QPlainTextEdit { background: #1a1a1a; color: #cccccc; font-family: monospace; font-size: 11px; }"
         )
-        layout.addWidget(self._log_view)
+
+        self._image_browser = ImageBrowser(session.workflow_dir)
+        self._image_browser.slice_step_requested.connect(self._on_slice_step)
+
+        self._stack = QStackedWidget()
+        self._stack.insertWidget(_LOGS_PAGE, self._log_view)
+        self._stack.insertWidget(_IMAGES_PAGE, self._image_browser)
+        layout.addWidget(self._stack)
 
         self._rebuild_sources()
         self._rebuild_slices()
@@ -128,6 +174,31 @@ class LogPanel(QWidget):
         return self._log_view
 
     @property
+    def image_browser(self) -> ImageBrowser:
+        """The image list and the selected image."""
+        return self._image_browser
+
+    @property
+    def logs_button(self) -> QToolButton:
+        """Shows the logs."""
+        return self._logs_button
+
+    @property
+    def images_button(self) -> QToolButton:
+        """Shows the images."""
+        return self._images_button
+
+    @property
+    def level_combo(self) -> QComboBox:
+        """The level selector; shown with the logs only."""
+        return self._level_combo
+
+    @property
+    def showing_images(self) -> bool:
+        """Whether the panel shows the images instead of the logs."""
+        return self._stack.currentIndex() == _IMAGES_PAGE
+
+    @property
     def slice_combo(self) -> QComboBox:
         """The slice selector."""
         return self._slice_combo
@@ -147,8 +218,17 @@ class LogPanel(QWidget):
         self._rebuild_sources()
         self._refresh()
 
+    def _on_mode_chosen(self, page: int) -> None:
+        self._stack.setCurrentIndex(page)
+        images = page == _IMAGES_PAGE
+        self._level_label.setVisible(not images)
+        self._level_combo.setVisible(not images)
+        if images:
+            self._refresh_images()
+
     def _on_workflow_replaced(self) -> None:
         self._reader.set_workflow_dir(self._session.workflow_dir)
+        self._image_browser.set_workflow_dir(self._session.workflow_dir)
         self._rebuild_sources()
         self._rebuild_slices()
         self._refresh()
@@ -205,7 +285,8 @@ class LogPanel(QWidget):
         return level_value(self._level_combo.currentText())
 
     def _refresh(self, *_: object) -> None:
-        """Reload all selected log files from scratch and redisplay."""
+        """Reload all selected log files from scratch and redisplay, and list the images."""
+        self._refresh_images()
         self._log_view.clear()
         lines = self._reader.read(
             self._selected_slice_index(),
@@ -230,6 +311,51 @@ class LogPanel(QWidget):
         for line in new_lines:
             self._append_line(line)
 
+        self._refresh_images()
+
+    def _refresh_images(self) -> None:
+        """List the images of the selected slice and sources, if they are shown."""
+        if not self.showing_images:
+            return
+        slice_index = self._selected_slice_index()
+        entries = [
+            entry
+            for source in self._selected_sources()
+            for entry in find_images(
+                self._reader.source_dir(source), source, slice_index
+            )
+        ]
+        self._image_browser.show_images(
+            entries, follow=self._slice_combo.currentText() == CURRENT
+        )
+        listed = self._listed_slices()
+        self._image_browser.set_slice_steps(
+            previous=any(i < slice_index for i in listed),
+            next_=any(i > slice_index for i in listed),
+        )
+
+    def _on_slice_step(self, step: int) -> None:
+        """Choose the listed slice before (-1) or after (+1) the one shown."""
+        shown = self._selected_slice_index()
+        listed = self._listed_slices()
+        candidates = (
+            [i for i in listed if i < shown]
+            if step < 0
+            else [i for i in listed if i > shown]
+        )
+        if not candidates:
+            return
+        target = max(candidates) if step < 0 else min(candidates)
+        self._slice_combo.setCurrentIndex(self._slice_combo.findText(str(target)))
+
+    def _listed_slices(self) -> list[int]:
+        """The slices offered by the slice selector, besides "current"."""
+        return [
+            int(text)
+            for i in range(self._slice_combo.count())
+            if (text := self._slice_combo.itemText(i)).isdigit()
+        ]
+
     def _has_new_slice(self) -> bool:
         """
         Check whether a slice directory beyond the listed ones has appeared.
@@ -239,11 +365,7 @@ class LogPanel(QWidget):
         while the workflow is paused. Only the slice after the highest listed
         one is looked for, so the check costs one lookup per source.
         """
-        listed = [
-            int(text)
-            for i in range(self._slice_combo.count())
-            if (text := self._slice_combo.itemText(i)).isdigit()
-        ]
+        listed = self._listed_slices()
         return self._reader.has_slice(self._source_names(), max(listed, default=-1) + 1)
 
     def _append_line(self, line: LogLine) -> None:
