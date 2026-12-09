@@ -19,7 +19,10 @@ import pytest
 
 from fibsem_maestro.action.defaults import ActionDefaults
 from fibsem_maestro.autofunction import autofunction_mode
-from fibsem_maestro.autofunction.autofunction_mode import FINAL_DARK_S, LineMode
+from fibsem_maestro.autofunction.autofunction_mode import (
+    FINAL_DARK_NOMINAL_LINES,
+    LineMode,
+)
 from fibsem_maestro.autofunction.line_scan import (
     LineScanError,
     LineScanTiming,
@@ -49,6 +52,7 @@ WIDTH = 200
 HEIGHT = 1200
 NOMINAL_MS = DWELL_NS * WIDTH * 1e-6  # 2 ms per line at line integration 1
 BRIGHT, DARK = 1000.0, 20.0
+FINAL_DARK_S = FINAL_DARK_NOMINAL_LINES * NOMINAL_MS / 1000.0
 
 
 class Clock:
@@ -280,6 +284,35 @@ def test_line_mode_finds_the_top_dark_band_with_long_lines(clock: Clock) -> None
     assert _wrong_share(beam, scored) < 0.15
 
 
+def test_line_mode_final_blank_of_short_lines_stays_in_the_frame(clock: Clock) -> None:
+    beam = FakeBeam(
+        clock,
+        Timing(set_call=0.002, blank_call=0.01, blank_effect=0.005, overhead_ms=0.02),
+    )
+
+    # 10 values x 117 lines in 1200 lines, with lines barely longer than nominal
+    scored = _run(_context(beam, per_value=117))
+
+    # a fixed 0.1 s blank is 50 lines here: it ran into the next frame and
+    # darkened its first lines, so the top band was read too thick
+    assert beam._lines_scanned() <= HEIGHT
+    assert _wrong_share(beam, scored) < 0.15
+
+
+def test_line_mode_finds_the_final_dark_band_with_long_lines(clock: Clock) -> None:
+    # 32 ms per line: a fixed 0.1 s blank darkens only about three lines
+    beam = FakeBeam(
+        clock,
+        Timing(set_call=0.002, blank_call=0.01, blank_effect=0.005),
+        line_integration=16,
+    )
+
+    scored = _run(_context(beam, per_value=20))
+
+    assert {step.index for _, step in scored} == set(range(len(_steps())))
+    assert _wrong_share(beam, scored) < 0.15
+
+
 def test_line_mode_stops_the_scan_with_the_beam_blanked(clock: Clock) -> None:
     beam = FakeBeam(clock, Timing())
 
@@ -432,14 +465,14 @@ def test_assign_lines_fails_without_the_dark_band_of_the_final_blank() -> None:
 
 def test_assign_lines_passes_over_dark_sample_between_the_bands() -> None:
     # a short dark stretch of sample would end the sweep early if taken for the final blank
-    frame = _frame(top=10, bottom=(610, 700), dark_rows=tuple(range(300, 306)))
+    frame = _frame(top=10, bottom=(610, 700), dark_rows=tuple(range(560, 564)))
 
     assignment = assign_lines(
-        frame, _timing(600, 2.5e-3, [200, 400]), NOMINAL_MS, FINAL_DARK_S
+        frame, _timing(600, 2.05e-3, [200, 400]), NOMINAL_MS, FINAL_DARK_S
     )
 
     assert assignment.bottom_band == (610, 700)
-    assert assignment.line_time_ms == pytest.approx(2.5)
+    assert assignment.line_time_ms == pytest.approx(2.05)
 
 
 def test_assign_lines_fails_when_a_value_gets_too_few_lines() -> None:

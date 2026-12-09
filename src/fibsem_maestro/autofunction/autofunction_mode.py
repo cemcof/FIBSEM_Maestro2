@@ -187,15 +187,17 @@ class LineMode(AutofunctionMode):
                 f"Line sweep of {len(steps)} values, {per_value} lines each, "
                 f"in {rows} scanned lines (planned with {planned_ms:.4g} ms per line)."
             )
+            final_dark_s = FINAL_DARK_NOMINAL_LINES * nominal_ms / 1000.0
             image, timing = self._scan(
                 ctx,
                 steps,
                 per_value * planned_ms / 1000.0,
                 TOP_DARK_NOMINAL_LINES * nominal_ms / 1000.0,
+                final_dark_s,
             )
 
         ctx.line_focus_image = image
-        assignment = assign_lines(image, timing, nominal_ms, FINAL_DARK_S)
+        assignment = assign_lines(image, timing, nominal_ms, final_dark_s)
         ctx.line_times.remember(key, assignment.line_time_ms)
         ctx.ctx.text_logger.debug(
             f"Line sweep scanned {assignment.line_time_ms:.4g} ms per line "
@@ -224,6 +226,7 @@ class LineMode(AutofunctionMode):
         steps: list[SweepStep],
         segment_s: float,
         top_dark_s: float,
+        final_dark_s: float,
     ) -> tuple[Image, LineScanTiming]:
         """
         Scan one frame while stepping through the sweep values.
@@ -231,13 +234,16 @@ class LineMode(AutofunctionMode):
         Each value lasts `segment_s` from the start of the call that set it;
         the first from the start of the unblank call. The beam stays blanked
         for `top_dark_s` after the scan starts, so the dark band at the top
-        spans enough lines to be found even when lines are long.
+        spans enough lines to be found even when lines are long, and for
+        `final_dark_s` before the scan stops, at least.
 
         Args:
             ctx: Shared execution environment.
             steps: The sweep's steps, in order.
             segment_s: How long each value lasts, in s.
             top_dark_s: How long the beam stays blanked after the scan starts, in s.
+            final_dark_s: How long the beam stays blanked before the scan stops,
+                at least, in s.
 
         Returns:
             The frame, cropped to the scanned area, and when its calls were made.
@@ -268,8 +274,8 @@ class LineMode(AutofunctionMode):
             # stopped while blanked: no line after the sweep is scanned with the beam on
             blank = time.perf_counter()
             beam.blank()
-            # a long dark band, which the sample cannot be mistaken for
-            time.sleep(FINAL_DARK_S)
+            # a final dark band of a few lines, however long the lines are
+            time.sleep(final_dark_s)
         finally:
             if started:
                 beam.stop_acquisition()
@@ -283,8 +289,8 @@ class LineMode(AutofunctionMode):
 TOP_DARK_NOMINAL_LINES = 8
 """How many nominal lines the beam stays blanked at the start of a line-mode scan."""
 
-FINAL_DARK_S = 0.1
-"""How long the beam stays blanked before a line-mode scan stops, at least (s)."""
+FINAL_DARK_NOMINAL_LINES = 8
+"""How many nominal lines the beam stays blanked before a line-mode scan stops, at least."""
 
 
 def _check_fit(values: int, per_value: int, rows: int) -> None:

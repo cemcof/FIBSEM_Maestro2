@@ -144,22 +144,16 @@ def assign_lines(
     top = bands[0]
     first_lit = top[1] + 1
     lit_s = timing.blank - timing.unblank
-    longest_line_ms = _longest_line_ms(nominal_line_time_ms)
-    # the final band lasts at least this many lines, however long a line takes
-    min_final_lines = max(
-        MIN_DARK_LINES, int(0.8 * final_dark_s * 1000.0 / longest_line_ms)
-    )
     last_row = len(image) - 1
 
-    bottom = next(
-        (
-            band
-            for band in bands[1:]
-            if (band[1] - band[0] + 1 >= min_final_lines or band[1] == last_row)
-            and _plausible(lit_s * 1000.0 / (band[0] - first_lit), nominal_line_time_ms)
-        ),
-        None,
-    )
+    def is_final(band: tuple[int, int]) -> bool:
+        line_ms = lit_s * 1000.0 / (band[0] - first_lit)
+        # the final blank covers at least this many whole lines of that length
+        min_lines = max(MIN_DARK_LINES, int(final_dark_s * 1000.0 / line_ms) - 1)
+        long_enough = band[1] - band[0] + 1 >= min_lines or band[1] == last_row
+        return long_enough and _plausible(line_ms, nominal_line_time_ms)
+
+    bottom = next((band for band in bands[1:] if is_final(band)), None)
     if bottom is None:
         raise LineScanError(
             "The line-mode image has no dark band at the end of the sweep. "
