@@ -286,10 +286,10 @@ class LineMode(AutofunctionMode):
         return image, LineScanTiming(unblank, changes, blank)
 
 
-TOP_DARK_NOMINAL_LINES = 8
+TOP_DARK_NOMINAL_LINES = 12
 """How many nominal lines the beam stays blanked at the start of a line-mode scan."""
 
-FINAL_DARK_NOMINAL_LINES = 8
+FINAL_DARK_NOMINAL_LINES = 4
 """How many nominal lines the beam stays blanked before a line-mode scan stops, at least."""
 
 
