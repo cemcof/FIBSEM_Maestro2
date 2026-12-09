@@ -84,6 +84,34 @@ TargetAttribute = Annotated[
 """Name of a scalar beam property that a sweep changes."""
 
 
+def check_discarded_cycles(discarded: list[int], cycles: int) -> None:
+    """
+    Reject discarded cycles that do not exist, repeat, or leave no cycle to evaluate.
+
+    Args:
+        discarded: Numbers of the discarded cycles, counted from 1.
+        cycles: Number of cycles of the sweep.
+
+    Raises:
+        ValueError: If a number is outside 1 to `cycles`, a number repeats, or
+            every cycle is discarded.
+    """
+    if missing := sorted({c for c in discarded if not 1 <= c <= cycles}):
+        listed = ", ".join(str(c) for c in missing)
+        raise ValueError(
+            f"Discarded cycle(s) {listed} do not exist; the sweep has cycles 1 to {cycles}."
+        )
+    if len(set(discarded)) != len(discarded):
+        raise ValueError("A cycle is discarded more than once.")
+    if len(discarded) == cycles:
+        raise ValueError(
+            "Every cycle is discarded; at least one must be left to choose the best value."
+        )
+
+
+DISCARDED_CYCLES_DESCRIPTION = "Cycles (from 1) that are run but not evaluated."
+
+
 RANGE_FIELD_DIVISOR = 20
 """The default working-distance range is ±(horizontal field width / this)."""
 
@@ -155,6 +183,10 @@ class LinearSweeping(BaseSettings):
         default=1,
         description="Number of sweeping repeats.",
     )
+    discarded_cycles: list[int] = Field(
+        default_factory=list,
+        description=DISCARDED_CYCLES_DESCRIPTION,
+    )
 
     @field_validator("range")
     @classmethod
@@ -164,6 +196,11 @@ class LinearSweeping(BaseSettings):
                 f"First value of 'range' ('{r[0]}') cannot be larger than the second ('{r[1]}')"
             )
         return r
+
+    @model_validator(mode="after")
+    def _check_discarded_cycles(self) -> Self:
+        check_discarded_cycles(self.discarded_cycles, self.cycles)
+        return self
 
 
 class CircularSweeping(BaseSettings):
@@ -205,6 +242,10 @@ class CircularSweeping(BaseSettings):
         default=1,
         description="Number of sweeping repeats.",
     )
+    discarded_cycles: list[int] = Field(
+        default_factory=list,
+        description=DISCARDED_CYCLES_DESCRIPTION,
+    )
 
     @model_validator(mode="after")
     def _check_distinct_attributes(self) -> Self:
@@ -213,6 +254,11 @@ class CircularSweeping(BaseSettings):
                 f"Both axes of a 2D sweep target '{self.target_attribute_x}'; "
                 "choose two different attributes."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _check_discarded_cycles(self) -> Self:
+        check_discarded_cycles(self.discarded_cycles, self.cycles)
         return self
 
 

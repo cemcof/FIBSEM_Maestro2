@@ -107,6 +107,8 @@ def _draw_panel(fig: Figure, ax: Axes, panel: Panel) -> None:
                     color=element.color,
                     linewidth=element.linewidth,
                     marker=element.marker,
+                    linestyle=element.linestyle,
+                    markerfacecolor=element.color if element.filled else "none",
                     label=element.label,
                 )
             case VerticalLine():

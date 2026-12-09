@@ -28,12 +28,16 @@ class Curve(PlotElement):
         x: Sequence of x-values. If None, the curve is plotted as y[i] vs. i.
         y: Sequence of y-values.
         marker: Matplotlib marker drawn at each point, or None for a plain line.
+        linestyle: Stroke pattern.
+        filled: False to draw the markers as outlines only (in `color`).
         label: Legend entry, or None for no entry.
     """
 
     x: Sequence[float] | None
     y: Sequence[float]
     marker: str | None = None
+    linestyle: LineStyle = "solid"
+    filled: bool = True
     label: str | None = None
 
 

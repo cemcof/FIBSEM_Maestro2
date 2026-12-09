@@ -92,5 +92,23 @@ class InterleavedEvaluation:
     comparisons: tuple[CandidateComparison, ...]
 
 
+@dataclass(frozen=True)
+class DiscardedStep:
+    """
+    One step of a discarded cycle: measured, but left out of the evaluation.
+
+    Attributes:
+        step: Global index of the sweep step.
+        repetition: Cycle the step belongs to (0 = the first).
+        value: The measured value.
+        sharpness: Mean sharpness of the step's results.
+    """
+
+    step: int
+    repetition: int
+    value: SweepPoint
+    sharpness: Sharpness
+
+
 SweepEvaluation = BasicEvaluation | InterleavedEvaluation
 """Outcome of any sweeping strategy."""

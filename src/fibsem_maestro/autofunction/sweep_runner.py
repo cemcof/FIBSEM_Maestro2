@@ -453,7 +453,12 @@ class SweepRunner:
 
         self._ctx.image_logger.save_plot(
             "af_curve.png",
-            af_chart(evaluation, self._sweeping.space, self._sweep_base_value),
+            af_chart(
+                evaluation,
+                self._sweeping.space,
+                self._sweep_base_value,
+                self._sweeping.discarded_steps(results),
+            ),
         )
         if isinstance(self._mode, LineMode):
             self._log_line_focus_image(results, line_focus_name)

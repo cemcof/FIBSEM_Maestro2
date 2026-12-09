@@ -2,9 +2,11 @@
 # Copyright (c) 2024-2026 CEMCOF
 
 
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.autofunction import SWEEPING_STRATEGIES
+from fibsem_maestro.autofunction.evaluation import DiscardedStep
 from fibsem_maestro.autofunction.sweep_space import (
     SweepSpace,
     make_sweep_space,
@@ -12,6 +14,7 @@ from fibsem_maestro.autofunction.sweep_space import (
     sweep_attributes,
 )
 from fibsem_maestro.autofunction.sweep_step import SweepPoint, SweepStep
+from fibsem_maestro.criterion.sharpness import mean_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -32,6 +35,8 @@ class Sweeping:
     the candidates around the current values, the sweeping strategy orders them
     for each cycle and chooses the best one. Only values within the beam's
     hardware limits are yielded; out-of-range values are logged and skipped.
+    Discarded cycles are swept like the others, but their results are left
+    out when the best value is chosen.
 
     Args:
         beam: The beam control whose attributes will be swept.
@@ -55,6 +60,8 @@ class Sweeping:
         self._settings = settings
         self._defaults = defaults
         self._cycles = settings.cycles
+        # 0-based, like `SweepStep.repetition`
+        self._discarded = frozenset(c - 1 for c in settings.discarded_cycles)
         self._attributes = sweep_attributes(settings)
         # the geometry of the current sweep; built when it starts
         self._space: SweepSpace | None = None
@@ -140,17 +147,53 @@ class Sweeping:
 
     def evaluate(self, results: list[AutofunctionResult]) -> SweepEvaluation:
         """
-        Choose the best value from the results of a sweep.
+        Choose the best value from the results of the kept cycles.
 
-        Delegates to the configured sweeping strategy.
+        Delegates to the configured sweeping strategy, which sees the results
+        as if the discarded cycles had not been swept.
 
         Args:
             results: Autofunction results collected during the sweep, one per submitted job.
 
         Returns:
             The strategy's evaluation; its `best` is the value to apply.
+
+        Raises:
+            AutofunctionError: If no result of a kept cycle is provided.
         """
-        return self._sweeping_strategy.evaluate(results)
+        if self._discarded:
+            listed = ", ".join(str(c + 1) for c in sorted(self._discarded))
+            self._txt_log.info(f"Sweep cycle(s) {listed} left out of the evaluation.")
+        return self._sweeping_strategy.evaluate(
+            [r for r in results if r.sweep.repetition not in self._discarded]
+        )
+
+    def discarded_steps(self, results: list[AutofunctionResult]) -> list[DiscardedStep]:
+        """
+        Summarize the steps of the discarded cycles, for the chart.
+
+        Args:
+            results: Autofunction results collected during the sweep; several
+                may share a step (line mode).
+
+        Returns:
+            Every step of a discarded cycle with a result, with its mean
+            sharpness, in measurement order.
+        """
+        by_step: dict[int, list[AutofunctionResult]] = defaultdict(list)
+        for r in results:
+            if r.sweep.repetition in self._discarded:
+                by_step[r.sweep.index].append(r)
+
+        return [
+            DiscardedStep(
+                step=index,
+                repetition=by_step[index][0].sweep.repetition,
+                value=by_step[index][0].sweep.value,
+                sharpness=mean_of(r.sharpness for r in by_step[index]),
+            )
+            for index in sorted(by_step)
+        ]
 
     def _sweep_inner(self, repetition: int, base: SweepPoint) -> Iterator[SweepPoint]:
         """
