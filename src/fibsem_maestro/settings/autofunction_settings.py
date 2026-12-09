@@ -82,10 +82,10 @@ class BasicMode(BaseSettings):
 LINE_MODE_MIN_LINES_PER_VALUE = 20
 """Fewest lines a line-mode sweep may scan per value; single lines are too noisy."""
 
-LINE_MODE_DEFAULT_FILL = 0.8
+LINE_MODE_DEFAULT_FILL = 0.5
 """Share of the scanned lines a line-mode sweep fills by default."""
 
-LINE_MODE_MAX_FILL = 0.9
+LINE_MODE_MAX_FILL = 0.6
 """Largest share of the scanned lines a line-mode sweep may plan to fill."""
 
 

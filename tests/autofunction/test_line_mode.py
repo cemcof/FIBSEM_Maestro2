@@ -32,6 +32,7 @@ from fibsem_maestro.core.point import RelativePoint
 from fibsem_maestro.core.resolution import Resolution
 from fibsem_maestro.logging.text.memory import MemoryTextLogger
 from fibsem_maestro.properties.beam_properties import BeamProperties
+from fibsem_maestro.settings.autofunction_settings import LINE_MODE_DEFAULT_FILL
 from fibsem_maestro.settings.autofunction_settings import LineMode as LineModeSettings
 from fibsem_maestro.settings.dynamic_default import (
     effective_value,
@@ -45,7 +46,7 @@ from fibsem_maestro.settings.sweeping_settings import (
 
 DWELL_NS = 10000.0
 WIDTH = 200
-HEIGHT = 1000
+HEIGHT = 1200
 NOMINAL_MS = DWELL_NS * WIDTH * 1e-6  # 2 ms per line at line integration 1
 BRIGHT, DARK = 1000.0, 20.0
 
@@ -256,6 +257,19 @@ def test_line_mode_scores_each_line_for_the_value_it_was_scanned_at(
     assert _wrong_share(beam, scored) < 0.15
 
 
+def test_line_mode_default_fill_leaves_room_for_the_blank_calls(clock: Clock) -> None:
+    # blank calls a little slower than the 0.37 s measured on one microscope
+    beam = FakeBeam(clock, Timing(blank_call=0.5))
+    per_value = int(LINE_MODE_DEFAULT_FILL * HEIGHT / len(_steps()))
+
+    scored = _run(_context(beam, per_value=per_value))
+
+    # the blank call after the sweep ran past the end of the frame and blanked
+    # the first lines of the next one, which made the lines be read wrong
+    assert beam._lines_scanned() <= HEIGHT
+    assert _wrong_share(beam, scored) < 0.15
+
+
 def test_line_mode_stops_the_scan_with_the_beam_blanked(clock: Clock) -> None:
     beam = FakeBeam(clock, Timing())
 
@@ -437,10 +451,11 @@ def _mode(**sweeping: Any) -> LineModeSettings:
     return LineModeSettings(sweeping=LinearSweeping(range=(-1.0, 1.0), **sweeping))
 
 
-def test_lines_per_value_fills_most_of_the_scanned_lines() -> None:
+def test_lines_per_value_fills_half_of_the_scanned_lines() -> None:
     mode = _mode(steps=5, cycles=2)
 
-    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 80
+    # the rest is left for the blank and unblank calls, which take ~0.4 s each
+    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 50
 
 
 def test_lines_per_value_counts_only_the_lines_of_the_scanning_area() -> None:
@@ -449,21 +464,21 @@ def test_lines_per_value_counts_only_the_lines_of_the_scanning_area() -> None:
         RelativeArea(origin=RelativePoint(0.0, 0.25), width=1.0, height=0.5)
     ]
 
-    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 40
+    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 25
 
 
 def test_lines_per_value_counts_the_base_values_of_an_interleaved_sweep() -> None:
     # [base, -1, base, +1] per cycle: the middle candidate is the base itself
     mode = _mode(steps=3, cycles=1, strategy=InterleavedStrategy())
 
-    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 200
+    assert effective_value(mode, "lines_per_value", _defaults(1000)) == 125
 
 
 def test_lines_per_value_counts_the_centre_of_a_circular_sweep() -> None:
     mode = LineModeSettings(sweeping=CircularSweeping(steps=8, cycles=1))
 
     # 8 points on the circle and its centre
-    assert effective_value(mode, "lines_per_value", _defaults(900)) == 80
+    assert effective_value(mode, "lines_per_value", _defaults(900)) == 50
 
 
 @pytest.mark.parametrize("rows", [None, 100])
