@@ -4,6 +4,7 @@
 """The image side of the bottom panel: finding and reading images, and browsing them."""
 
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -21,8 +22,6 @@ from fibsem_maestro.ui.views.log_panel.images import (
 from fibsem_maestro.ui.views.log_panel.reader import WORKFLOW_SOURCE, LogReader
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from pytestqt.qtbot import QtBot
 
     from fibsem_maestro.ui.composition import Composition
@@ -295,7 +294,8 @@ def test_image_browser_opens_the_folder_of_the_image(
 
     browser.open_button.click()
 
-    assert opened == [str(path.parent)]
+    # Qt gives the path with forward slashes on Windows
+    assert [Path(folder) for folder in opened] == [path.parent]
 
 
 def test_image_browser_without_images_offers_no_folder(app: Composition) -> None:

@@ -35,7 +35,11 @@ from fibsem_maestro.core.point import RelativePoint
 from fibsem_maestro.core.resolution import Resolution
 from fibsem_maestro.logging.text.memory import MemoryTextLogger
 from fibsem_maestro.properties.beam_properties import BeamProperties
-from fibsem_maestro.settings.autofunction_settings import LINE_MODE_DEFAULT_FILL
+from fibsem_maestro.settings.autofunction_settings import (
+    LINE_MODE_DEFAULT_FILL,
+    LINE_MODE_MAX_FILL,
+    LINE_MODE_MIN_LINES_PER_VALUE,
+)
 from fibsem_maestro.settings.autofunction_settings import LineMode as LineModeSettings
 from fibsem_maestro.settings.dynamic_default import (
     effective_value,
@@ -339,23 +343,26 @@ def test_line_mode_refuses_a_sweep_that_does_not_fit_before_scanning(
     clock: Clock,
 ) -> None:
     beam = FakeBeam(clock, Timing())
+    # one line per value more than fits into the scanned lines
+    per_value = int(LINE_MODE_MAX_FILL * HEIGHT / len(_steps())) + 1
 
-    # 10 values x 100 lines in 1000 scanned lines
     with pytest.raises(LineScanError):
-        _run(_context(beam, per_value=100))
+        _run(_context(beam, per_value=per_value))
 
     assert not beam.calls
 
 
 def test_line_mode_fails_instead_of_scoring_a_frame_that_ran_past_its_end(
-    clock: Clock,
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # lines barely longer than nominal, a sweep filling 90 % of them, and the
-    # slow unblank call: the scan runs past the end and starts over at the top
+    # the sweep may fill the whole frame, so only the scan itself can overflow
+    monkeypatch.setattr(autofunction_mode, "LINE_MODE_MAX_FILL", 1.0)
+    # lines barely longer than nominal, a sweep filling 98 % of them, and the
+    # dark bands: the scan runs past the end and starts over at the top
     beam = FakeBeam(clock, Timing(overhead_ms=0.02))
 
     with pytest.raises(LineScanError):
-        _run(_context(beam, per_value=90))
+        _run(_context(beam, per_value=118))
 
 
 def test_line_mode_plans_the_next_sweep_with_the_measured_line_time(
@@ -464,15 +471,14 @@ def test_assign_lines_fails_without_the_dark_band_of_the_final_blank() -> None:
 
 
 def test_assign_lines_passes_over_dark_sample_between_the_bands() -> None:
-    # a short dark stretch of sample would end the sweep early if taken for the final blank
-    frame = _frame(top=10, bottom=(610, 700), dark_rows=tuple(range(560, 564)))
+    # a short dark stretch of sample would end the sweep early if taken for the
+    # final blank; a 50 ms blank is about 10 of the lines it would imply
+    frame = _frame(top=10, bottom=(610, 700), dark_rows=tuple(range(300, 306)))
 
-    assignment = assign_lines(
-        frame, _timing(600, 2.05e-3, [200, 400]), NOMINAL_MS, FINAL_DARK_S
-    )
+    assignment = assign_lines(frame, _timing(600, 2.5e-3, [200, 400]), NOMINAL_MS, 0.05)
 
     assert assignment.bottom_band == (610, 700)
-    assert assignment.line_time_ms == pytest.approx(2.05)
+    assert assignment.line_time_ms == pytest.approx(2.5)
 
 
 def test_assign_lines_fails_when_a_value_gets_too_few_lines() -> None:
@@ -524,7 +530,7 @@ def test_lines_per_value_counts_the_centre_of_a_circular_sweep() -> None:
     assert effective_value(mode, "lines_per_value", _defaults(900)) == 50
 
 
-@pytest.mark.parametrize("rows", [None, 100])
+@pytest.mark.parametrize("rows", [None, 1])
 def test_lines_per_value_without_a_usable_default_is_a_preparation_issue(
     rows: int | None,
 ) -> None:
@@ -538,4 +544,4 @@ def test_lines_per_value_without_a_usable_default_is_a_preparation_issue(
 
 def test_lines_per_value_below_the_minimum_is_rejected() -> None:
     with pytest.raises(ValueError):
-        LineModeSettings(lines_per_value=5)
+        LineModeSettings(lines_per_value=LINE_MODE_MIN_LINES_PER_VALUE - 1)
