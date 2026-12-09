@@ -109,7 +109,9 @@ def check_discarded_cycles(discarded: list[int], cycles: int) -> None:
         )
 
 
-DISCARDED_CYCLES_DESCRIPTION = "Cycles (from 1) that are run but not evaluated."
+DISCARDED_CYCLES_DESCRIPTION = (
+    "Cycles (numbered from 1) that are run but not evaluated."
+)
 
 
 RANGE_FIELD_DIVISOR = 20

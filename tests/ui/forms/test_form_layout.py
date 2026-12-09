@@ -6,11 +6,22 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from gui_testkit.forms import children, editor_at
 from pydantic import Field
-from PyQt6.QtWidgets import QAbstractScrollArea, QScrollArea, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QAbstractScrollArea,
+    QAbstractSpinBox,
+    QGroupBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from fibsem_maestro.settings.base_settings import BaseSettings
+from fibsem_maestro.ui.forms.editors.field_label import FieldLabel
 from fibsem_maestro.ui.forms.editors.group import GroupWrapper
+from fibsem_maestro.ui.forms.editors.int import IntWidget
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -119,3 +130,45 @@ def test_groups_do_not_stretch_into_spare_height(
     assert groups
     for group in groups:
         assert group.height() <= _needed_height(group) + 1
+
+
+class Listed(BaseSettings):
+    """A list field below a spin box."""
+
+    count: int = Field(default=1)
+    numbers: list[int] = Field(default_factory=list)
+
+
+def _centre_y(widget: QWidget, root: QWidget) -> int:
+    return widget.mapTo(root, widget.rect().center()).y()
+
+
+@pytest.mark.parametrize("numbers", [[], [1, 2]], ids=["empty", "two items"])
+def test_list_field_starts_level_with_its_label_and_is_no_wider_than_its_items(
+    qtbot: QtBot,
+    form_builder: FormBuilder,
+    form_context: FormContext,
+    numbers: list[int],
+) -> None:
+    form = form_builder.build_live(Listed(numbers=numbers), form_context)
+    root = form.widget
+    qtbot.addWidget(root)
+    root.resize(1000, 400)
+    root.show()
+
+    label = next(w for w in root.findChildren(FieldLabel) if w.text() == "numbers")
+    editor = editor_at(root, "numbers")
+    first = children(editor, IntWidget) or [
+        next(b for b in children(editor, QPushButton) if b.text() == "+")
+    ]
+
+    # a frame around the items pushed them below the label
+    assert abs(_centre_y(first[0], root) - _centre_y(label, root)) <= 1
+    # and stretched its frame across the whole form
+    visible: list[QWidget] = [
+        *children(editor, QAbstractSpinBox),
+        *children(editor, QPushButton),
+        *children(editor, QGroupBox),
+    ]
+    right = max(w.mapTo(root, w.rect().topRight()).x() for w in visible)
+    assert right < root.width() / 2

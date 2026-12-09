@@ -5,8 +5,8 @@
 
 from typing import TYPE_CHECKING, TypeVar, cast
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QGroupBox,
     QHBoxLayout,
     QPushButton,
     QSizePolicy,
@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 )
 
 from fibsem_maestro.ui.forms.editor import FieldEditor
+from fibsem_maestro.ui.forms.editors.object import LABEL_ROW_HEIGHT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,24 +46,27 @@ class ListWidget(QWidget, FieldEditor[list[T]]):
         self._remove_buttons: dict[int, QPushButton] = {}
         self._read_only = False
 
+        # no frame: the first item (or the add button) sits level with the field's label
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-
-        self._group = QGroupBox()
-        group_layout = QVBoxLayout(self._group)
-        group_layout.setSpacing(4)
+        outer.setSpacing(4)
 
         self._items_layout = QVBoxLayout()
         self._items_layout.setSpacing(4)
-        group_layout.addLayout(self._items_layout)
+        outer.addLayout(self._items_layout)
 
         self._add_btn = QPushButton("+")
         self._add_btn.setFixedSize(22, 22)
         self._add_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._add_btn.clicked.connect(self._add_item)
-        group_layout.addWidget(self._add_btn)
-
-        outer.addWidget(self._group)
+        # as tall as a one-line input, so the button is centred on the label's line
+        add_row = QWidget()
+        add_row.setFixedHeight(LABEL_ROW_HEIGHT)
+        add_layout = QHBoxLayout(add_row)
+        add_layout.setContentsMargins(0, 0, 0, 0)
+        add_layout.addWidget(self._add_btn, alignment=Qt.AlignmentFlag.AlignVCenter)
+        add_layout.addStretch()
+        outer.addWidget(add_row)
 
         for value in default or []:
             self._add_item(value)
