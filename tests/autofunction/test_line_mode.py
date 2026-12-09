@@ -98,7 +98,7 @@ class FakeBeam:
 
     @property
     def line_s(self) -> float:
-        return (NOMINAL_MS + self.timing.overhead_ms) / 1000.0
+        return (NOMINAL_MS * self.line_integration + self.timing.overhead_ms) / 1000.0
 
     def _call(
         self, name: str, duration: float, effect: float, kind: str, value: Any
@@ -267,6 +267,16 @@ def test_line_mode_default_fill_leaves_room_for_the_blank_calls(clock: Clock) ->
     # the blank call after the sweep ran past the end of the frame and blanked
     # the first lines of the next one, which made the lines be read wrong
     assert beam._lines_scanned() <= HEIGHT
+    assert _wrong_share(beam, scored) < 0.15
+
+
+def test_line_mode_finds_the_top_dark_band_with_long_lines(clock: Clock) -> None:
+    # 32 ms per line: the unblank delay alone darkens only about one line
+    beam = FakeBeam(clock, Timing(), line_integration=16)
+
+    scored = _run(_context(beam, per_value=20))
+
+    assert {step.index for _, step in scored} == set(range(len(_steps())))
     assert _wrong_share(beam, scored) < 0.15
 
 

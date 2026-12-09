@@ -187,7 +187,12 @@ class LineMode(AutofunctionMode):
                 f"Line sweep of {len(steps)} values, {per_value} lines each, "
                 f"in {rows} scanned lines (planned with {planned_ms:.4g} ms per line)."
             )
-            image, timing = self._scan(ctx, steps, per_value * planned_ms / 1000.0)
+            image, timing = self._scan(
+                ctx,
+                steps,
+                per_value * planned_ms / 1000.0,
+                TOP_DARK_NOMINAL_LINES * nominal_ms / 1000.0,
+            )
 
         ctx.line_focus_image = image
         assignment = assign_lines(image, timing, nominal_ms, FINAL_DARK_S)
@@ -214,18 +219,25 @@ class LineMode(AutofunctionMode):
         yield from ()
 
     def _scan(
-        self, ctx: AutofunctionContext, steps: list[SweepStep], segment_s: float
+        self,
+        ctx: AutofunctionContext,
+        steps: list[SweepStep],
+        segment_s: float,
+        top_dark_s: float,
     ) -> tuple[Image, LineScanTiming]:
         """
         Scan one frame while stepping through the sweep values.
 
         Each value lasts `segment_s` from the start of the call that set it;
-        the first from the start of the unblank call.
+        the first from the start of the unblank call. The beam stays blanked
+        for `top_dark_s` after the scan starts, so the dark band at the top
+        spans enough lines to be found even when lines are long.
 
         Args:
             ctx: Shared execution environment.
             steps: The sweep's steps, in order.
             segment_s: How long each value lasts, in s.
+            top_dark_s: How long the beam stays blanked after the scan starts, in s.
 
         Returns:
             The frame, cropped to the scanned area, and when its calls were made.
@@ -239,6 +251,7 @@ class LineMode(AutofunctionMode):
         try:
             beam.start_acquisition()
             started = True
+            time.sleep(top_dark_s)
             unblank = time.perf_counter()
             beam.unblank()
 
@@ -266,6 +279,9 @@ class LineMode(AutofunctionMode):
         image = beam.get_image(crop_to_scanning_area=True)
         return image, LineScanTiming(unblank, changes, blank)
 
+
+TOP_DARK_NOMINAL_LINES = 8
+"""How many nominal lines the beam stays blanked at the start of a line-mode scan."""
 
 FINAL_DARK_S = 0.1
 """How long the beam stays blanked before a line-mode scan stops, at least (s)."""
