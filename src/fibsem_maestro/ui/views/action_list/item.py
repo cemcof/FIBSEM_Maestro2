@@ -34,7 +34,7 @@ class ActionItemViewData:
 
     Attributes:
         name: The action's name.
-        subtitle: "<type label>  ·  <beam or —>".
+        subtitle: "<type label>  |  <beam or —>".
         badge_text: "→<number of dependents>", or None to hide the badge.
         badge_tooltip: "Propagates to: <dependents>".
         name_tooltip: "slice number: <the action's slice>".
@@ -70,7 +70,7 @@ def action_item_view(
     beam = action.beam_type if action.beam_type is not None else "—"
     return ActionItemViewData(
         name=action.name,
-        subtitle=f"{class_name_to_label(type(action).__name__)}  ·  {beam}",
+        subtitle=f"{class_name_to_label(type(action).__name__)}  |  {beam}",
         badge_text=f"→{len(dependents)}" if dependents else None,
         badge_tooltip=f"Propagates to: {', '.join(dependents)}" if dependents else "",
         name_tooltip=f"slice number: {indicator.slice}",

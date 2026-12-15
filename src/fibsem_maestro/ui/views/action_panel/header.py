@@ -118,7 +118,7 @@ def action_header_view(
 
 class ActionHeader(QObject):
     """
-    Header: the name above "type · beam", the tool buttons beside them in one strip.
+    Header: the name above "type | beam", the tool buttons beside them in one strip.
 
     The Reset state button sits apart at the right end: it discards what the
     action has done, unlike the tools. A divider line runs below the header.
@@ -158,7 +158,7 @@ class ActionHeader(QObject):
         self._name_label.setStyleSheet("font-size: 17px; font-weight: bold;")
         labels_layout.addWidget(self._name_label)
 
-        # "type · beam", as below the name in the action list
+        # "type | beam", as below the name in the action list
         self._subtitle_label = QLabel(_subtitle(data))
         self._subtitle_label.setStyleSheet(
             f"font-size: 12px; color: {MUTED_TEXT_COLOR};"
@@ -258,5 +258,5 @@ class ActionHeader(QObject):
 
 
 def _subtitle(data: ActionHeaderViewData) -> str:
-    """The line below the name: "type · beam"."""
-    return f"{data.type_text}  ·  {data.beam_text}"
+    """The line below the name: "type | beam"."""
+    return f"{data.type_text}  |  {data.beam_text}"

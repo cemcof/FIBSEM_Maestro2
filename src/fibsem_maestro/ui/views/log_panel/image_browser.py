@@ -76,11 +76,11 @@ def _qimage(image: ReadImage) -> QImage:
 
 
 def _size_text(image: ReadImage) -> str:
-    """E.g. "1536 × 1024 px · 16-bit · 5.00 nm/px"."""
+    """E.g. "1536 × 1024 px | 16-bit | 5.00 nm/px"."""
     parts = [f"{image.width} × {image.height} px", f"{image.bits}-bit"]
     if image.pixel_size_nm is not None:
         parts.append(f"{image.pixel_size_nm:.3g} nm/px")
-    return "  ·  ".join(parts)
+    return "  |  ".join(parts)
 
 
 class ImageBrowser(QWidget):
@@ -313,7 +313,7 @@ class ImageBrowser(QWidget):
 
     def _select(self, entry: ImageEntry) -> None:
         self._shown = entry
-        self._title.setText(f"{entry.source} · {_entry_label(entry)}")
+        self._title.setText(f"{entry.source} | {_entry_label(entry)}")
         self._path_label.setText(self._relative(entry.path))
         self._open_button.setEnabled(True)
         self._start_reading(entry)

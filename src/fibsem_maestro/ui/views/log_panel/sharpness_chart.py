@@ -405,7 +405,7 @@ def draw_history(
                 TargetKind.MARKER,
                 slice_index,
                 _shifted(ax, slice_index, blurred_end, tick_lift),
-                f"{name} · slice {slice_index}",
+                f"{name} | slice {slice_index}",
             )
         )
 
