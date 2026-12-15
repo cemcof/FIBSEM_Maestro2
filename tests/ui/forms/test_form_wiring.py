@@ -87,6 +87,16 @@ def test_overlay_receives_its_source_value(
     assert spy.last(form)[AreaOverlay.SHOW_DIRECTION] == {"direction": Direction.UP}
 
 
+def test_overlay_source_in_another_group_of_the_form_is_followed(
+    spy: OverlaySpy, live_form: Callable[..., Form]
+) -> None:
+    form = live_form(KitchenSink(), groups={"direction": "other"})
+
+    editor_at(form.widget_for("other"), "direction").set_value(Direction.UP)
+
+    assert spy.last(form)[AreaOverlay.SHOW_DIRECTION] == {"direction": Direction.UP}
+
+
 def test_overlay_source_in_a_union_is_followed_in_every_variant(
     sink: tuple[KitchenSink, Form], spy: OverlaySpy
 ) -> None:

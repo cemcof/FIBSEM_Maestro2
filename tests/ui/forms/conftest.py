@@ -16,7 +16,7 @@ from fibsem_maestro.ui.app.session import WorkflowSession
 from fibsem_maestro.ui.forms.context import FormContext
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from PyQt6.QtWidgets import QApplication
     from pytestqt.qtbot import QtBot
@@ -71,7 +71,7 @@ def live_form(
     """
     Build a live form in `sink_context`; its widget is cleaned up after the test.
 
-    Call as `live_form(settings, fields=None, on_commit=None, ctx=None)`.
+    Call as `live_form(settings, fields=None, on_commit=None, ctx=None, groups=None)`.
     """
 
     def build(
@@ -79,14 +79,17 @@ def live_form(
         fields: Sequence[str] | None = None,
         on_commit: Callable[[str], None] | None = None,
         ctx: FormContext | None = None,
+        groups: Mapping[str, str] | None = None,
     ) -> Form:
         form = form_builder.build_live(
             settings,
             ctx if ctx is not None else sink_context,
             fields=fields,
             on_commit=on_commit if on_commit is not None else _ignore,
+            groups=groups,
         )
-        qtbot.addWidget(form.widget)
+        for group in form.groups:
+            qtbot.addWidget(form.widget_for(group))
         return form
 
     return build

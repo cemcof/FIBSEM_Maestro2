@@ -300,13 +300,9 @@ def test_audit_reports_rule_property_not_collected(
         session, parent, ["child"], PropertyNames(electron_beam=["working_distance"])
     )
 
-    assert audit.issues() == [
-        AuditIssue(
-            parent,
-            RULE_WHERE,
-            "'working_distance' is not among the properties 'parent' collects.",
-        )
-    ]
+    (issue,) = audit.issues()
+    assert (issue.action, issue.where) == (parent, RULE_WHERE)
+    assert "working_distance" in issue.message
     parent.settings.properties_to_collect.electron_beam = ["working_distance"]
     assert audit.issues() == []
 

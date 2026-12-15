@@ -597,7 +597,8 @@ class TopBar(QWidget):
             self,
             "Data will be lost!",
             "Starting over PERMANENTLY deletes the data of every slice (images, "
-            "logs and stored properties) and returns the workflow to slice 0. "
+            "logs and snapshots of the microscope properties) and returns the "
+            "workflow to slice 0. "
             "The actions and their settings are kept.\n\n"
             "Are you sure you want to continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,

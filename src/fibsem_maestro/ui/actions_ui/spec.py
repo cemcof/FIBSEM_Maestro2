@@ -72,7 +72,8 @@ class ToolSpec:
     """
     One button of an action's header.
 
-    A tool is enabled iff the run state and microscope tasks allow microscope
+    A tool is shown iff `shown_when(action)` holds (if given). It is enabled
+    iff the run state and microscope tasks allow microscope
     work (if `uses_microscope`) or danger mode is on (if
     `usable_in_danger_mode`), the action has props stored for its current
     slice (if `requires_props`), and `enabled_when(action)` holds (if given).
@@ -90,6 +91,8 @@ class ToolSpec:
             workflow runs or a microscope task runs. The commands the tool calls
             must allow it too: a microscope task is refused whenever the
             workflow runs, whatever this says.
+        shown_when: Whether the action's header shows the tool at all; None
+            for always.
     """
 
     key: str
@@ -101,6 +104,7 @@ class ToolSpec:
     uses_microscope: bool = True
     enabled_when: Callable[[Action], bool] | None = None
     usable_in_danger_mode: bool = False
+    shown_when: Callable[[Action], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -163,7 +167,7 @@ class ActionUiSpec:
 
     Attributes:
         tools: The header's tool buttons, in order; Prepare, Edit, Apply and
-            Test by default.
+            Test by default. A tool's `shown_when` may leave it out for an action.
         sections: Extra panel sections.
         reset_note: What else Reset state discards, added to its confirmation;
             None for nothing.
@@ -176,6 +180,23 @@ class ActionUiSpec:
 
 ACTION_UI = Registry[ActionUiSpec]("action UI")
 """Per-action UI specs, keyed like `ACTION_REGISTRY`."""
+
+
+def tools_for(action: Action) -> tuple[ToolSpec, ...]:
+    """
+    The tools an action's header shows.
+
+    Args:
+        action: The action.
+
+    Returns:
+        The tools of its UI spec (`ui_spec_for`) whose `shown_when` holds, in order.
+    """
+    return tuple(
+        tool
+        for tool in ui_spec_for(action).tools
+        if tool.shown_when is None or tool.shown_when(action)
+    )
 
 
 def ui_spec_for(action: Action) -> ActionUiSpec:

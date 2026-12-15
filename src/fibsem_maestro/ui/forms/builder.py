@@ -7,6 +7,10 @@ Builds settings forms from settings classes.
 A *live* form edits an object in place: every field of a live object commits
 on its own (`FieldCommitter`). A *detached* form edits no object and is read
 with `DetachedForm.value()`.
+
+A live form may show the top-level fields of its object in several groups, one
+widget each (`Form.widget_for`), e.g. on different pages. It is still one form:
+one commit path, one validity, and bindings between fields of different groups.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -58,11 +62,14 @@ from fibsem_maestro.ui.schema.field_type import (
 from fibsem_maestro.ui.schema.schema import get_field_infos
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from fibsem_maestro.ui.forms.context import FormContext
     from fibsem_maestro.ui.forms.issues import FieldIssue
     from fibsem_maestro.ui.schema.field_info import FieldInfo
+
+DEFAULT_GROUP = "default"
+"""The group of the top-level fields a form's `groups` assigns to no other group."""
 
 
 class Form(QObject):
@@ -74,7 +81,8 @@ class Form(QObject):
     selector's minimum-area error, any other editor-level error).
 
     Args:
-        widget: The form's root object editor.
+        widgets: The root object editors of the form's groups, by group;
+            `DEFAULT_GROUP` among them.
         context: The build the form came from.
         parent: The parent QObject, if any.
     """
@@ -84,35 +92,63 @@ class Form(QObject):
 
     def __init__(
         self,
-        widget: ObjectWidget[Any],
+        widgets: Mapping[str, ObjectWidget[Any]],
         context: BuildContext,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
-        self._widget = widget
+        self._widgets = dict(widgets)
         self._context = context
         self._has_errors = self.has_errors()
         context.on_issues_changed(self._on_issues_changed)
 
     @property
     def widget(self) -> ObjectWidget[Any]:
-        """The form's root object editor (a `QWidget`), to be placed in a layout."""
-        return self._widget
+        """The editor of the `DEFAULT_GROUP` (a `QWidget`), to be placed in a layout."""
+        return self._widgets[DEFAULT_GROUP]
 
-    def has_errors(self) -> bool:
+    @property
+    def groups(self) -> tuple[str, ...]:
+        """The form's groups: `DEFAULT_GROUP`, then those holding a field, in field order."""
+        return tuple(self._widgets)
+
+    def widget_for(self, group: str) -> ObjectWidget[Any]:
         """
-        Check whether any field of the form shows an error.
+        The editor showing one group's fields (a `QWidget`), to be placed in a layout.
+
+        Args:
+            group: One of `groups`.
+
+        Returns:
+            The group's editor.
+
+        Raises:
+            KeyError: If the form has no such group.
+        """
+        return self._widgets[group]
+
+    def has_errors(self, group: str | None = None) -> bool:
+        """
+        Check whether any field of the form, or of one of its groups, shows an error.
 
         An erroneous value is not written to the settings, so the form and the
         settings disagree until it is fixed.
 
+        Args:
+            group: The group to check; None for the whole form.
+
         Returns:
-            True if a field of the root object, or of any nested object editor
+            True if a top-level field, or a field of any nested object editor
             (unselected union pages and hidden groups included), reports an
             issue of severity ERROR.
         """
-        objects = [self._widget, *self._widget.findChildren(ObjectWidget)]
-        return any(obj.has_errors() for obj in objects if isinstance(obj, ObjectWidget))
+        roots = self._widgets.values() if group is None else [self._widgets[group]]
+        return any(
+            obj.has_errors()
+            for root in roots
+            for obj in [root, *root.findChildren(ObjectWidget)]
+            if isinstance(obj, ObjectWidget)
+        )
 
     def set_read_only(self, read_only: bool) -> None:
         """
@@ -122,7 +158,8 @@ class Form(QObject):
             read_only: If True, no field can be edited or reset to its default.
         """
         self._context.read_only = read_only
-        self._widget.set_read_only(read_only)
+        for widget in self._widgets.values():
+            widget.set_read_only(read_only)
 
     def refresh_defaults(self) -> None:
         """
@@ -153,7 +190,8 @@ class Form(QObject):
             value: An instance of the form's class, or a dict of field values.
                 Fields absent from it are left unchanged.
         """
-        self._widget.set_value(value)
+        for widget in self._widgets.values():
+            widget.set_value(value)
 
     def set_field_issue(self, path: str, source: str, issue: FieldIssue | None) -> bool:
         """
@@ -298,6 +336,7 @@ class FormBuilder:
         ctx: FormContext,
         fields: Sequence[str] | None = None,
         on_commit: Callable[[str], None] = noop_commit,
+        groups: Mapping[str, str] | None = None,
     ) -> Form:
         """
         Build a form editing `obj` in place.
@@ -312,13 +351,18 @@ class FormBuilder:
                 declaration order is kept.
             on_commit: Called with the dotted path (from `obj`) of every field
                 written, after the write.
+            groups: The group of each top-level field shown in its own group,
+                by field name; the other fields go to `DEFAULT_GROUP`. Names of
+                fields the form does not show are ignored.
 
         Returns:
             The form.
         """
         context = BuildContext(form=ctx, on_commit=on_commit)
-        widget = self._recursion.build_root(type(obj), obj, fields, context, noop)
-        return Form(widget, context)
+        widgets = self._recursion.build_root(
+            type(obj), obj, fields, context, noop, groups or {}
+        )
+        return Form(widgets, context)
 
     def build_detached(
         self, cls: type, ctx: FormContext, fields: Sequence[str] | None = None
@@ -338,10 +382,10 @@ class FormBuilder:
             The form.
         """
         context = BuildContext(form=ctx)
-        widget = self._recursion.build_root(
-            cls, None, fields, context, context.notify_changed
+        widgets = self._recursion.build_root(
+            cls, None, fields, context, context.notify_changed, {}
         )
-        return DetachedForm(widget, context)
+        return DetachedForm(widgets[DEFAULT_GROUP], context)
 
 
 class _Recursion:
@@ -364,7 +408,8 @@ class _Recursion:
         fields: Sequence[str] | None,
         context: BuildContext,
         on_change: OnChange,
-    ) -> ObjectWidget[Any]:
+        groups: Mapping[str, str],
+    ) -> dict[str, ObjectWidget[Any]]:
         """
         Build the root object, then wire the cross-field bindings and check every committer.
 
@@ -374,19 +419,25 @@ class _Recursion:
             fields: Names of the fields to show, or None for all.
             context: The build's state.
             on_change: Threaded to every field of a detached form.
+            groups: The group of each top-level field not in `DEFAULT_GROUP`.
 
         Returns:
-            The root object editor.
+            The root object's editor of each group: `DEFAULT_GROUP` first, then
+            the groups holding a field, in field order.
         """
         infos = get_field_infos(cls)
         if fields is not None:
             infos = [fi for fi in infos if fi.name in fields]
 
+        grouped: dict[str, list[FieldInfo]] = {DEFAULT_GROUP: []}
+        for fi in infos:
+            grouped.setdefault(groups.get(fi.name, DEFAULT_GROUP), []).append(fi)
+
         scope = BuildScope(context=context, root=obj)
-        widget = self.build_object(
+        widgets = self._build_object_groups(
             cls,
             scope,
-            field_infos=infos,
+            list(grouped.values()),
             on_change=on_change,
             live_path=() if obj is not None else None,
         )
@@ -395,7 +446,7 @@ class _Recursion:
         # validate the values as shown, after followers have picked their variants
         for committer in context.committers:
             committer.check()
-        return widget
+        return dict(zip(grouped, widgets, strict=True))
 
     def build_object(
         self,
@@ -428,7 +479,33 @@ class _Recursion:
         Returns:
             The object editor.
         """
-        context = scope.context
+        infos = field_infos if field_infos is not None else get_field_infos(cls)
+        return self._build_object_groups(cls, scope, [infos], on_change, live_path)[0]
+
+    def _build_object_groups(
+        self,
+        cls: type,
+        scope: BuildScope,
+        groups: list[list[FieldInfo]],
+        on_change: OnChange = noop,
+        live_path: ObjectPath | None = None,
+    ) -> list[ObjectWidget[Any]]:
+        """
+        Build one object editor for `cls` per group of its fields.
+
+        The editors together edit one object, as `build_object` does: the
+        fields of all groups are siblings, e.g. for area-selector overlays.
+
+        Args:
+            cls: The dataclass or model class.
+            scope: As for `build_object`.
+            groups: The fields of each editor.
+            on_change: As for `build_object`.
+            live_path: As for `build_object`.
+
+        Returns:
+            The object editors, one per group, in order.
+        """
         if live_path is not None:
             scope = scope.enter_live(live_path)
             owner = resolve_path(scope.root, live_path)
@@ -436,10 +513,48 @@ class _Recursion:
             scope = scope.enter_value_only()
             owner = None
 
-        obj = ObjectWidget(cls=cls)
-        infos = field_infos if field_infos is not None else get_field_infos(cls)
-
         editors: dict[str, FieldEditor[Any]] = {}
+        objects = [
+            self._add_fields(
+                ObjectWidget(cls=cls),
+                infos,
+                scope,
+                owner,
+                live_path,
+                on_change,
+                editors,
+            )
+            for infos in groups
+        ]
+        collect_overlays([fi for infos in groups for fi in infos], editors, scope)
+        return objects
+
+    def _add_fields(
+        self,
+        obj: ObjectWidget[Any],
+        infos: list[FieldInfo],
+        scope: BuildScope,
+        owner: Any,
+        live_path: ObjectPath | None,
+        on_change: OnChange,
+        editors: dict[str, FieldEditor[Any]],
+    ) -> ObjectWidget[Any]:
+        """
+        Build the editors of some fields of an object into its editor.
+
+        Args:
+            obj: The object editor to add the fields to.
+            infos: The fields.
+            scope: The scope of the object (entered live or value-only).
+            owner: The live object, or None in value-only mode.
+            live_path: Path from the root to the live object, or None.
+            on_change: The callback threaded down in value-only mode.
+            editors: Receives the field editors, by field name.
+
+        Returns:
+            `obj`.
+        """
+        context = scope.context
         for fi in infos:
             field_scope = scope.child(fi.name)
 
@@ -466,8 +581,6 @@ class _Recursion:
             editors[fi.name] = editor
             if (path := field_scope.dotted) is not None:
                 context.editors[path] = editor
-
-        collect_overlays(infos, editors, scope)
         return obj
 
     def build_union(

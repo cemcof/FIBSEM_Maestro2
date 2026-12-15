@@ -1,13 +1,13 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-"""The header of an action panel: name, type, beam and the tool buttons."""
+"""The header of an action panel: name, type, beam, the tool buttons and the page switcher."""
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from fibsem_maestro.ui.forms.style import (
     BORDER_COLOR,
@@ -21,8 +21,8 @@ from fibsem_maestro.ui.widgets.icons import ICON_RESET_STATE
 
 RESET_STATE_TOOLTIP = (
     "<b>Reset state</b><br>"
-    "Discard the action's internal state. The settings, the "
-    "stored properties and the slice are kept."
+    "Discard the action's internal state. The settings, the snapshot of the "
+    "microscope properties and the slice are kept."
 )
 
 _HEADER_OBJECT_NAME = "actionHeader"
@@ -120,14 +120,16 @@ class ActionHeader(QObject):
     """
     Header: the name above "type | beam", the tool buttons beside them in one strip.
 
-    The Reset state button sits apart at the right end: it discards what the
-    action has done, unlike the tools. A divider line runs below the header.
+    The panel's page switcher, if any, follows the tools. The Reset state
+    button sits apart at the right end: it discards what the action has done,
+    unlike the tools. A divider line runs below the header.
 
     The header is a plain `QFrame` (`frame`), styled by its object name.
 
     Args:
         tools: The tools, in button order.
         data: What to show initially.
+        pages: The page switcher placed after the tools; None for none.
         parent: Parent object (owns the header, not the frame).
     """
 
@@ -141,6 +143,7 @@ class ActionHeader(QObject):
         self,
         tools: Sequence[ToolSpec],
         data: ActionHeaderViewData,
+        pages: QWidget | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -186,6 +189,9 @@ class ActionHeader(QObject):
         header_layout.addSpacing(32)
         header_layout.addWidget(strip, 0, Qt.AlignmentFlag.AlignVCenter)
         strip.setVisible(bool(tools))
+        if pages is not None:
+            header_layout.addSpacing(24)
+            header_layout.addWidget(pages, 0, Qt.AlignmentFlag.AlignVCenter)
         header_layout.addStretch(1)
         header_layout.addWidget(self._reset_button, 0, Qt.AlignmentFlag.AlignVCenter)
 

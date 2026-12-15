@@ -168,8 +168,8 @@ class SettingsAudit:
                         AuditIssue(
                             parent,
                             RULE_WHERE,
-                            f"'{prop}' is not among the properties "
-                            f"'{parent.name}' collects.",
+                            f"'{parent.name}' does not include '{prop}' in its "
+                            "snapshot of the microscope properties.",
                         )
                     )
 
@@ -193,7 +193,8 @@ class SettingsAudit:
                                 RULE_WHERE,
                                 f"'{prop}' is propagated to '{dependent.name}' from "
                                 f"'{parent.name}', but '{dependent.name}' does not "
-                                "collect it.",
+                                "include it in its snapshot of the microscope "
+                                "properties.",
                             )
                         )
         return issues

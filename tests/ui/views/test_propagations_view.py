@@ -22,6 +22,7 @@ from fibsem_maestro.action.registry import ACTION_REGISTRY
 from fibsem_maestro.ui.app.run_state import AppState
 from fibsem_maestro.ui.forms.editors.field_label import FieldLabel
 from fibsem_maestro.ui.forms.editors.multi_select import MultiSelectWidget
+from fibsem_maestro.ui.views.action_panel.pages import Page
 
 if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
@@ -36,9 +37,12 @@ ANY_TYPE = min(ACTION_REGISTRY)
 
 
 def rules_editor(app: Composition, action: Action) -> PropagationsEditor:
+    """The rules editor of an action, on the page shown in its panel."""
     app.window.action_list.select(action)
-    editor = panel_of(app, action).propagations
+    panel = panel_of(app, action)
+    editor = panel.propagations
     assert editor is not None
+    panel.show_page(Page.PROPAGATIONS)
     return editor
 
 
@@ -115,7 +119,7 @@ def test_propagations_rule_card_is_titled_by_its_dependents(app: Composition) ->
     assert "child" in title
 
 
-def test_propagations_dependents_label_starts_in_line_with_the_properties_title(
+def test_propagations_rule_shows_dependents_and_properties_in_columns(
     app: Composition, qtbot: QtBot
 ) -> None:
     parent = app.commands.add_action(ANY_TYPE, "parent")
@@ -126,22 +130,17 @@ def test_propagations_dependents_label_starts_in_line_with_the_properties_title(
     qtbot.waitExposed(app.window)
     qtbot.wait(20)
     assert rule_editor.isVisible()
-    dependents = next(
-        label
-        for label in children(rule_editor, FieldLabel)
-        if label.text() == "dependents"
-    )
-    properties = next(
-        label
-        for label in children(rule_editor, FieldLabel)
-        if label.text() == "properties"
-    )
+    labels = {label.text(): label for label in children(rule_editor, FieldLabel)}
+    order = ["dependents", "microscope", "electron beam", "ion beam"]
 
-    def text_left(label: FieldLabel) -> int:
-        return label.mapTo(rule_editor, QPoint(label.contentsRect().left(), 0)).x()
+    def top_left(name: str) -> QPoint:
+        return labels[name].mapTo(rule_editor, QPoint(0, 0))
 
-    # right-aligned, it sat far right of the title below it
-    assert text_left(dependents) == text_left(properties)
+    # one row of labels, left to right, each above its checklist
+    assert len({top_left(name).y() for name in order}) == 1
+    lefts = [top_left(name).x() for name in order]
+    assert lefts == sorted(lefts)
+    assert len(set(lefts)) == len(lefts)
 
 
 def test_propagations_properties_selection_reaches_the_session(

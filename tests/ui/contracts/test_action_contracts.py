@@ -16,8 +16,8 @@ import pytest
 from gui_testkit.forms import children, editable_controls, warnings_of
 
 from fibsem_maestro.action.registry import ACTION_REGISTRY
-from fibsem_maestro.ui.actions_ui.default_tools import DEFAULT_TOOLS
-from fibsem_maestro.ui.actions_ui.spec import ACTION_UI, ui_spec_for
+from fibsem_maestro.ui.actions_ui.default_tools import DEFAULT_TOOLS, TEST_TOOL
+from fibsem_maestro.ui.actions_ui.spec import ACTION_UI, tools_for
 from fibsem_maestro.ui.forms.editors.object import ObjectWidget
 from fibsem_maestro.ui.forms.issues import Severity
 from fibsem_maestro.ui.schema.schema import get_field_infos
@@ -208,9 +208,11 @@ def test_action_panel_shows_its_tools(app: Composition, key: str) -> None:
     app.window.action_list.select(action)
     panel = app.window.panel_host.panel(action)
     assert panel is not None
-    tools = [tool.key for tool in ui_spec_for(action).tools]
+    tools = [tool.key for tool in tools_for(action)]
     if key not in ACTION_UI:
-        assert tools == [tool.key for tool in DEFAULT_TOOLS]
+        assert set(tools) | {TEST_TOOL.key} == {tool.key for tool in DEFAULT_TOOLS}
+    # Test only for actions that can run once outside the acquisition
+    assert (TEST_TOOL.key in tools) == action.TESTABLE
 
     buttons = children(panel.header.frame, IconButton)
 

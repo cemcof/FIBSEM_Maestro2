@@ -172,7 +172,7 @@ class LineMode(BaseSettings):
         DynamicDefault(
             _default_lines_per_value,
             _no_default_lines_per_value,
-            "the scanned lines of the stored resolution and the number of sweep values",
+            "the scanned lines of the resolution in the snapshot and the number of sweep values",
         ),
     ] = Field(
         default=None,

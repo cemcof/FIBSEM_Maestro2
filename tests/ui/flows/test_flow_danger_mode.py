@@ -185,5 +185,6 @@ def test_flow_danger_mode_edits_the_props_of_a_running_workflow(
             click_tool(app, target, "edit")
 
         # the edits made to outdated props did not overwrite the newer ones
-        assert boxes.titles() == ["Properties not saved"]
+        [title] = boxes.titles()
+        assert "not saved" in title
         assert target.read_properties() == changed_meanwhile

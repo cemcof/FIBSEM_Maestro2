@@ -42,7 +42,7 @@ def test_step_stigmation_accepts_an_imaging_collecting_the_whole_stigmator(
     add_action("imaging", "imaging", properties_to_collect=COMPOSITE)
     stig = _stigmation(add_action)
 
-    assert not [i for i in stig.preparation_issues() if "collect" in i]
+    assert not [i for i in stig.preparation_issues() if "stigmator" in i]
 
 
 def test_step_stigmation_still_needs_both_components(
@@ -55,7 +55,7 @@ def test_step_stigmation_still_needs_both_components(
     )
     stig = _stigmation(add_action)
 
-    issues = [i for i in stig.preparation_issues() if "collect" in i]
+    issues = [i for i in stig.preparation_issues() if "stigmator" in i]
     assert len(issues) == 1 and "stigmator_y" in issues[0]
 
 

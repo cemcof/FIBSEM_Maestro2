@@ -138,9 +138,6 @@ class Milling(Action[MillingSettings, MillingState]):
             return None
         return _AREA_USED_UP
 
-    def test(self) -> None:
-        raise MillingError(f"Testing is not implemented for {self.name}")
-
     def _run_step(self) -> StepOutcome:
         areas = self._settings.milling_area
         if len(areas) != 1:

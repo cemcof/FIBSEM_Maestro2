@@ -46,6 +46,40 @@ def _sections(names: PropertyNames) -> list[tuple[str, list[str]]]:
     return [(section, list(getattr(names, section))) for section in _SECTION_LABELS]
 
 
+def _collection_changes(
+    wanted: PropertyNames, stored: PropertyNames, unavailable: PropertyNames
+) -> tuple[list[str], list[str]]:
+    """
+    Compare the properties to collect with the stored ones.
+
+    Args:
+        wanted: The properties to collect.
+        stored: The names of the stored properties.
+        unavailable: The properties to collect that the microscope cannot collect.
+
+    Returns:
+        The properties to collect missing from the stored ones (leaving out
+        the unavailable ones), and the stored properties no longer collected,
+        each as "'<name>' (<section>)".
+    """
+    added: list[str] = []
+    removed: list[str] = []
+    for section, names in _sections(wanted):
+        have = set(getattr(stored, section))
+        skipped = set(getattr(unavailable, section))
+        label = _SECTION_LABELS[section]
+        added.extend(
+            f"'{n}' ({label})" for n in names if n not in have and n not in skipped
+        )
+
+    for section, names in _sections(stored):
+        collected = set(getattr(wanted, section))
+        label = _SECTION_LABELS[section]
+        removed.extend(f"'{n}' ({label})" for n in names if n not in collected)
+
+    return added, removed
+
+
 def _section_of(beam: BeamType | None) -> str:
     """The section of property names holding a beam's properties; None for the microscope."""
     match beam:
@@ -97,6 +131,9 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
     overwritten from them. Explicit patches (`Produced.patches`) are not rules
     and are unaffected.
     """
+
+    TESTABLE: ClassVar[bool] = False
+    """True for actions that can run once outside the acquisition (`test`)."""
 
     def __init__(
         self,
@@ -216,21 +253,10 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
 
         if (stored := self._stored_properties()) is None:
             return issues
-        stored_names = stored.get_property_names()
 
-        added: list[str] = []
-        removed: list[str] = []
-        for section, names in _sections(wanted):
-            have = set(getattr(stored_names, section))
-            skipped = set(getattr(unavailable, section))
-            label = _SECTION_LABELS[section]
-            added.extend(
-                f"'{n}' ({label})" for n in names if n not in have and n not in skipped
-            )
-        for section, names in _sections(stored_names):
-            collected = set(getattr(wanted, section))
-            label = _SECTION_LABELS[section]
-            removed.extend(f"'{n}' ({label})" for n in names if n not in collected)
+        added, removed = _collection_changes(
+            wanted, stored.get_property_names(), unavailable
+        )
 
         if added or removed:
             changes = []
@@ -239,10 +265,33 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
             if removed:
                 changes.append(f"removed {', '.join(removed)}")
             issues.append(
-                "The properties to collect changed since it was prepared "
-                f"({'; '.join(changes)}); prepare it again."
+                "The selected microscope properties changed since the snapshot "
+                f"was taken ({'; '.join(changes)}); prepare the action again."
             )
         return issues
+
+    def needs_prepare(self) -> bool:
+        """
+        Whether a Prepare would change the properties stored for the current slice.
+
+        Cheap: reads the props file only.
+
+        Returns:
+            True if no properties are stored (or they cannot be read), or the
+            stored ones differ from the properties to collect, leaving out
+            those the microscope cannot collect.
+        """
+        if (stored := self._stored_properties()) is None:
+            return True
+
+        wanted = self.props_to_collect
+        added, removed = _collection_changes(
+            wanted,
+            stored.get_property_names(),
+            self._microscope.uncollectable_properties(wanted),
+        )
+
+        return bool(added or removed)
 
     def uncollected(self, names: Iterable[str], beam: BeamType | None) -> list[str]:
         """
@@ -468,9 +517,23 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
             state: The state to restore.
         """
 
-    @abstractmethod
     def test(self) -> None:
-        """Run the action once outside the acquisition loop, for diagnostics."""
+        """
+        Run the action once outside the acquisition loop, for diagnostics.
+
+        Raises:
+            NotImplementedError: If the action is not `TESTABLE`.
+        """
+        raise NotImplementedError(f"Testing is not implemented for {self.name}")
+
+    def test_available(self) -> bool:
+        """
+        Whether `test` can run with the current settings.
+
+        Returns:
+            `TESTABLE` by default; actions whose test depends on their settings refine it.
+        """
+        return self.TESTABLE
 
     def wait_for_background_threads(self) -> None:
         """

@@ -579,3 +579,61 @@ def test_session_dependents_of_are_unique_in_first_seen_order(
     complete_rule(session, parent, "b", "a")
     complete_rule(session, parent, "a", "c")
     assert session.dependents_of(parent) == ["b", "a", "c"]
+
+
+def test_session_action_has_not_started_before_the_workflow_finished_a_slice(
+    session: WorkflowSession, add_action: Callable[..., Action]
+) -> None:
+    action = add_action("adjust_props", "action", prepare=True)
+
+    assert not session.has_started(action)
+
+
+def test_session_action_has_started_once_the_workflow_finished_a_slice_with_it(
+    session: WorkflowSession, add_action: Callable[..., Action]
+) -> None:
+    action = add_action("adjust_props", "action", prepare=True)
+
+    session.workflow.run(last_slice=1)
+
+    assert session.has_started(action)
+
+
+def test_session_action_added_later_has_not_started(
+    session: WorkflowSession, add_action: Callable[..., Action]
+) -> None:
+    add_action("adjust_props", "first", prepare=True)
+    session.workflow.run(last_slice=1)
+
+    late = add_action("adjust_props", "late")
+
+    assert not session.has_started(late)
+
+
+def test_session_action_moved_ahead_of_the_current_one_has_not_started(
+    session: WorkflowSession, add_action: Callable[..., Action]
+) -> None:
+    first = add_action("adjust_props", "first", prepare=True)
+    session.workflow.run(last_slice=1)
+    # within the next slice: 'first' has run, so its slice is ahead of the workflow's
+    first.ctx.set_slice(session.slice + 1)
+    first.ctx.settings_store.write("settings.yaml", first.settings)
+    late = add_action("adjust_props", "late")
+
+    # moving it above 'first' moves it to 'first''s slice, past the workflow's
+    session.move_actions(1, 1, 0)
+
+    assert late.ctx.slice == session.slice + 1
+    assert not session.has_started(late)
+    assert session.has_started(first)
+
+
+def test_session_action_has_not_started_after_the_workflow_starts_over(
+    session: WorkflowSession, add_action: Callable[..., Action]
+) -> None:
+    action = add_action("adjust_props", "action", prepare=True)
+    session.workflow.run(last_slice=1)
+
+    session.reset()
+
+    assert not session.has_started(action)

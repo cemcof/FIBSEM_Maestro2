@@ -37,8 +37,8 @@ def confirm_state_loss(ctx: ToolContext) -> bool:
     answer = QMessageBox.question(
         ctx.parent,
         "Reset state",
-        f"New properties of '{ctx.action.name}' reset the internal state of "
-        f"{names}.\n\nContinue?",
+        f"Replacing the snapshot of '{ctx.action.name}' resets the internal "
+        f"state of {names}.\n\nContinue?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
         QMessageBox.StandardButton.Cancel,
     )
@@ -91,11 +91,10 @@ def edit_properties(ctx: ToolContext) -> None:
         properties=props,
         form_builder=ctx.form_builder,
         form_context=ctx.form_context,
-        title=f"Properties of '{action.name}'",
+        title=f"Snapshot of microscope properties for '{action.name}'",
         hint=(
-            f"Properties stored for slice {opened_slice}. "
-            "Edit them if needed, then save. If they change before you save, "
-            "the edits are not saved."
+            f"Snapshot for slice {opened_slice}. Edit it if needed, then save. "
+            "If it changes before you save, the edits are not saved."
         ),
         parent=ctx.parent,
     )
@@ -107,7 +106,7 @@ def edit_properties(ctx: ToolContext) -> None:
             action, edited, opened_slice=opened_slice, opened=opened
         )
     except PropertiesChangedError as e:
-        QMessageBox.warning(ctx.parent, "Properties not saved", str(e))
+        QMessageBox.warning(ctx.parent, "Snapshot not saved", str(e))
         ctx.refresh()
     except Exception as e:
         action.ctx.text_logger.error(
@@ -145,10 +144,9 @@ PREPARE_TOOL = ToolSpec(
     icon=ICON_PREPARE,
     tooltip=(
         "<b>Prepare</b><br>"
-        "Capture the action's properties from the microscope and store them "
-        "for the current slice, replacing any stored ones. Some actions do "
-        "more, e.g. drift correction also acquires its reference templates.<br>"
-        "<i>Microscope -> stored properties</i>"
+        "Take a snapshot of the selected microscope properties, replacing any "
+        "stored one. Some actions do more, e.g. drift correction also acquires "
+        "its reference templates."
     ),
     accessible_name="Prepare action",
     requires_props=False,
@@ -160,11 +158,11 @@ EDIT_TOOL = ToolSpec(
     icon=ICON_EDIT,
     tooltip=(
         "<b>Edit</b><br>"
-        "View and edit the properties stored for the current slice.<br>"
-        "Unavailable until properties are stored. Also available while the "
+        "View and edit the snapshot of the microscope properties.<br>"
+        "Unavailable until a snapshot is taken. Also available while the "
         "workflow runs, in danger mode."
     ),
-    accessible_name="Edit properties",
+    accessible_name="Edit snapshot",
     requires_props=True,
     invoke=edit_properties,
     usable_in_danger_mode=True,
@@ -175,11 +173,10 @@ APPLY_TOOL = ToolSpec(
     icon=ICON_APPLY,
     tooltip=(
         "<b>Apply</b><br>"
-        "Set the properties stored for the current slice on the microscope.<br>"
-        "<i>Stored properties -> microscope</i><br>"
-        "Unavailable until properties are stored."
+        "Apply the snapshot of the microscope properties to the microscope.<br>"
+        "Unavailable until a snapshot is taken."
     ),
-    accessible_name="Apply properties",
+    accessible_name="Apply snapshot",
     requires_props=True,
     invoke=apply_properties,
 )
@@ -189,13 +186,15 @@ TEST_TOOL = ToolSpec(
     icon=ICON_TEST,
     tooltip=(
         "<b>Test</b><br>"
-        "Run the action once outside the acquisition, using the stored "
-        "properties if there are any."
+        "Run the action once outside the acquisition. If a snapshot of the "
+        "microscope properties has been taken, it is applied first."
     ),
     accessible_name="Test action",
     requires_props=False,
     invoke=test,
+    enabled_when=lambda action: action.test_available(),
+    shown_when=lambda action: action.TESTABLE,
 )
 
 DEFAULT_TOOLS: tuple[ToolSpec, ...] = (PREPARE_TOOL, EDIT_TOOL, APPLY_TOOL, TEST_TOOL)
-"""Prepare, Edit, Apply and Test, in header order."""
+"""Prepare, Edit, Apply and Test, in header order; Test only for actions that can test."""

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from fibsem_maestro.ui.app.audit import RULE_WHERE
 from fibsem_maestro.ui.app.run_state import AppState
 
 if TYPE_CHECKING:
@@ -23,6 +24,19 @@ if TYPE_CHECKING:
 
 INVALID_FORM_MESSAGE = "the settings form shows an invalid value."
 """The problem of an action whose open form shows an error the audit does not find."""
+
+
+class ProblemArea(Enum):
+    """What part of an action's setup a problem is about, i.e. where the user fixes it."""
+
+    SNAPSHOT = "snapshot"
+    """The microscope properties the action keeps in its snapshot."""
+
+    SETTINGS = "settings"
+    """The rest of the action's settings."""
+
+    RULES = "rules"
+    """The propagation rules."""
 
 
 class ProblemSeverity(Enum):
@@ -43,10 +57,12 @@ class ActionProblem:
     Attributes:
         severity: How serious it is.
         message: What is wrong, without the action's name.
+        area: Where it is fixed; None if not in one area (e.g. a finished milling).
     """
 
     severity: ProblemSeverity
     message: str
+    area: ProblemArea | None = None
 
 
 def problems_of(
@@ -63,7 +79,10 @@ def problems_of(
     5. `INVALID_FORM_MESSAGE` if its form shows an error and the audit found none.
 
     All of them are errors. That the action is not prepared is not a problem
-    here; `assess_readiness` reports it.
+    here; `assess_readiness` reports it. Collection issues are about the
+    snapshot, rule issues about the rules, the completion reason and the
+    invalid form about no single area (which field of the form shows the
+    error is not known here), and the rest about the settings.
 
     Args:
         action: The action.
@@ -74,15 +93,26 @@ def problems_of(
     Returns:
         The problems; empty if there are none.
     """
-    messages = [*action.preparation_issues(), *action.collection_issues()]
+    found: list[tuple[str, ProblemArea | None]] = [
+        *((issue, ProblemArea.SETTINGS) for issue in action.preparation_issues()),
+        *((issue, ProblemArea.SNAPSHOT) for issue in action.collection_issues()),
+    ]
     if not paused and (reason := action.completion_reason()) is not None:
-        messages.append(reason)
+        found.append((reason, None))
 
     own = [issue for issue in audit if issue.action is action]
-    messages.extend(f"{issue.where}: {issue.message}" for issue in own)
+    found.extend(
+        (
+            f"{issue.where}: {issue.message}",
+            ProblemArea.RULES if issue.where == RULE_WHERE else ProblemArea.SETTINGS,
+        )
+        for issue in own
+    )
     if form_has_errors and not own:
-        messages.append(INVALID_FORM_MESSAGE)
-    return [ActionProblem(ProblemSeverity.ERROR, message) for message in messages]
+        found.append((INVALID_FORM_MESSAGE, None))
+    return [
+        ActionProblem(ProblemSeverity.ERROR, message, area) for message, area in found
+    ]
 
 
 class ActionProblems(QObject):

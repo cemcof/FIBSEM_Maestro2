@@ -104,6 +104,15 @@ ICON_MICROSCOPE = (
 )
 """Microscope: the microscope settings."""
 
+ICON_NEXT = '<path d="M9 6l6 6-6 6"/>'
+"""Chevron pointing right: go to the next page."""
+
+ICON_ADD = '<path d="M12 5v14"/><path d="M5 12h14"/>'
+"""Plus: add an item, e.g. a propagation rule."""
+
+ICON_INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
+"""Letter i in a circle: what a page sets up."""
+
 _SVG_TEMPLATE = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
     'color="{color}" stroke="{color}" stroke-width="2" stroke-linecap="round" '

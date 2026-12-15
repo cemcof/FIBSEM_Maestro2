@@ -5,10 +5,15 @@
 
 from typing import TYPE_CHECKING
 
+from PyQt6.QtCore import QSize
+from PyQt6.QtGui import QColor, QIcon
 from PyQt6.QtWidgets import QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from fibsem_maestro.ui.forms.editors.collapsible_box import CollapsibleGroupBox
+from fibsem_maestro.ui.forms.style import CARD_COLORS, CARD_RADIUS, MUTED_TEXT_COLOR
 from fibsem_maestro.ui.views.action_panel.rule_editor import RuleEditor
+from fibsem_maestro.ui.widgets.form_style import HIGHLIGHT_COLOR, READ_ONLY_COLOR
+from fibsem_maestro.ui.widgets.icons import ICON_ADD, render_icon
 
 if TYPE_CHECKING:
     from fibsem_maestro.action.action import Action
@@ -17,6 +22,31 @@ if TYPE_CHECKING:
     from fibsem_maestro.ui.forms.builder import FormBuilder
     from fibsem_maestro.ui.forms.context import FormContext
     from fibsem_maestro.workflow.propagations import PropagationRule
+
+
+DASHED_BORDER_COLOR = "#4f6275"
+"""The outline of the Add rule tile, between the borders and the muted text."""
+
+_ADD_OBJECT_NAME = "addRule"
+_ADD_HEIGHT = 48  # px
+_ADD_ICON_SIZE = 16  # px
+
+_ADD_STYLESHEET = f"""
+    QPushButton#{_ADD_OBJECT_NAME} {{
+        background: transparent;
+        border: 1px dashed {DASHED_BORDER_COLOR};
+        border-radius: {CARD_RADIUS}px;
+        color: {MUTED_TEXT_COLOR};
+    }}
+    QPushButton#{_ADD_OBJECT_NAME}:hover {{
+        border-color: {HIGHLIGHT_COLOR};
+        background: {CARD_COLORS["a"][0]};
+    }}
+    QPushButton#{_ADD_OBJECT_NAME}:disabled {{
+        color: {READ_ONLY_COLOR};
+    }}
+"""
+"""A dashed outline marking the place of the next rule."""
 
 
 class PropagationsEditor(CollapsibleGroupBox):
@@ -63,8 +93,25 @@ class PropagationsEditor(CollapsibleGroupBox):
         self._layout.setSpacing(8)
         self._set_body(body)
 
-        self._add_btn = QPushButton("+ Add rule")
-        self._add_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        # a tile as wide as the rules, below the last
+        self._add_btn = QPushButton("Add rule")
+        self._add_btn.setObjectName(_ADD_OBJECT_NAME)
+        self._add_btn.setStyleSheet(_ADD_STYLESHEET)
+        self._add_btn.setIcon(
+            QIcon(
+                render_icon(
+                    ICON_ADD,
+                    QColor(MUTED_TEXT_COLOR),
+                    _ADD_ICON_SIZE,
+                    self.devicePixelRatioF(),
+                )
+            )
+        )
+        self._add_btn.setIconSize(QSize(_ADD_ICON_SIZE, _ADD_ICON_SIZE))
+        self._add_btn.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self._add_btn.setFixedHeight(_ADD_HEIGHT)
         self._add_btn.clicked.connect(self._on_add_rule)
         self._layout.addWidget(self._add_btn)
 
@@ -78,7 +125,7 @@ class PropagationsEditor(CollapsibleGroupBox):
 
     @property
     def add_button(self) -> QPushButton:
-        """The "+ Add rule" button."""
+        """The "Add rule" tile."""
         return self._add_btn
 
     def set_read_only(self, read_only: bool) -> None:

@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 ANY_TYPE = min(ACTION_REGISTRY)
 """Any action type: the panel treats every type alike."""
 
+TESTABLE_TYPE = "imaging"
+"""An action type whose header has the Test tool."""
+
 
 def _spinning_tools(app: Composition, action: Action) -> list[str]:
     header = panel_of(app, action).header
@@ -109,7 +112,7 @@ def held_test(
 ) -> Iterator[tuple[Action, threading.Event]]:
     """An action whose Test runs until the event is set."""
     release = threading.Event()
-    action = app.commands.add_action(ANY_TYPE, "held")
+    action = app.commands.add_action(TESTABLE_TYPE, "held")
     monkeypatch.setattr(action, "test", lambda: release.wait(TIMEOUT_MS / 1000))
     yield action, release
     release.set()
@@ -133,7 +136,7 @@ def test_running_tool_spins_once_its_task_is_slow_until_it_ends(
 def test_tool_of_a_quick_task_never_spins(
     qtbot: QtBot, app: Composition, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    action = app.commands.add_action(ANY_TYPE, "quick")
+    action = app.commands.add_action(TESTABLE_TYPE, "quick")
     monkeypatch.setattr(action, "test", lambda: None)
     app.window.action_list.select(action)
 

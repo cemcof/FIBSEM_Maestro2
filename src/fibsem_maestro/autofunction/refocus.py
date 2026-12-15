@@ -77,6 +77,8 @@ class Refocus(Action[RefocusSettings, RefocusState]):
     # to it would impose values on the refocus frames
     PROPAGATION_RULES_ALLOWED = False
 
+    TESTABLE = True
+
     def __init__(
         self,
         name: str,
@@ -171,7 +173,8 @@ class Refocus(Action[RefocusSettings, RefocusState]):
         # the refocused value is handed to the imaging's props; an imaging that
         # does not collect it drops it from its next props
         issues = [
-            f"'{name}' does not collect '{attribute}', so it cannot take the refocused value."
+            f"'{name}' does not include '{attribute}' in its snapshot of the "
+            "microscope properties, so it cannot take the refocused value."
             for attribute in linked.uncollected(
                 swept_attributes(self._settings.mode), linked.beam_type
             )

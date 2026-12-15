@@ -34,8 +34,9 @@ def slice_skip_question(plan: SliceSkipPlan) -> str:
     lines += [
         f"These actions will not run for slice {current}: {names}.",
         (
-            f"They keep their properties and state for slice {following}, and the "
-            f"workflow pauses at the start of slice {following}."
+            "They keep their snapshots of the microscope properties and their "
+            f"state for slice {following}, and the workflow pauses at the start "
+            f"of slice {following}."
         ),
     ]
     if plan.warnings:

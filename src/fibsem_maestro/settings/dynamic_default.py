@@ -159,13 +159,12 @@ def properties_not_collected(
         value_word: What the user may set instead, e.g. "a range".
 
     Returns:
-        E.g. "The stored properties lack the field width
-        ('horizontal_field_width'); collect it and prepare again, or set a
-        range.".
+        E.g. "The snapshot lacks the field width ('horizontal_field_width');
+        select it on the Snapshot page and prepare the action again, or set a range.".
     """
     return (
-        f"The stored properties lack the {quantity} ({names}); collect it and "
-        f"prepare the action again, or set {value_word}."
+        f"The snapshot lacks the {quantity} ({names}); select it on the "
+        f"Snapshot page and prepare the action again, or set {value_word}."
     )
 
 

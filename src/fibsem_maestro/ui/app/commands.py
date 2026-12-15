@@ -372,15 +372,15 @@ class AppCommands:
                 differ from what was opened. Nothing is written.
         """
         self._check(
-            self._permissions().danger_tools_enabled, "Cannot save properties now."
+            self._permissions().danger_tools_enabled, "Cannot save the snapshot now."
         )
 
         stored = action.read_properties() if action.has_stored_properties() else None
         if action.ctx.slice != opened_slice or stored != opened:
             raise PropertiesChangedError(
-                f"The properties of '{action.name}' changed after they were opened "
-                "(e.g. the workflow ran it); the edits were not saved. Open them "
-                "again to edit the current ones."
+                f"The snapshot of '{action.name}' changed after it was opened "
+                "(e.g. the workflow ran it); the edits were not saved. Open it "
+                "again to edit the current one."
             )
         self._session.write_properties(action, props)
 

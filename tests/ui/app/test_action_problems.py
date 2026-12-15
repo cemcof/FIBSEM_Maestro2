@@ -8,8 +8,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from fibsem_maestro.settings.property_names import PropertyNames
-from fibsem_maestro.ui.app.action_problems import ProblemSeverity, problems_of
-from fibsem_maestro.ui.app.audit import AuditIssue
+from fibsem_maestro.ui.app.action_problems import (
+    ProblemArea,
+    ProblemSeverity,
+    problems_of,
+)
+from fibsem_maestro.ui.app.audit import RULE_WHERE, AuditIssue
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -82,6 +86,33 @@ def test_problems_include_only_the_action_s_own_audit_issues(
     assert len(found) == 1
     assert "pattern type" in found[0]
     assert "A value is required." in found[0]
+
+
+def test_problems_say_where_they_are_fixed(
+    prepared: Action, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prepared, "preparation_issues", lambda: ["not set up"])
+    monkeypatch.setattr(prepared, "completion_reason", lambda: "used up")
+    prepared.settings.properties_to_collect = PropertyNames(
+        electron_beam=["working_distance"]
+    )
+    audit = [
+        AuditIssue(prepared, "pattern type", "A value is required."),
+        AuditIssue(prepared, RULE_WHERE, "Not collected."),
+    ]
+
+    areas = [p.area for p in problems_of(prepared, audit, False, False)]
+
+    assert sorted(areas, key=str) == sorted(
+        [
+            ProblemArea.SETTINGS,  # preparation issue
+            ProblemArea.SNAPSHOT,  # collection issue
+            None,  # completion reason
+            ProblemArea.SETTINGS,  # settings audit issue
+            ProblemArea.RULES,  # rule audit issue
+        ],
+        key=str,
+    )
 
 
 def test_form_error_is_a_problem_only_without_audit_issue(prepared: Action) -> None:

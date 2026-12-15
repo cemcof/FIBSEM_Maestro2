@@ -118,6 +118,8 @@ class Autofunction(Action[AutofunctionSettings, AutofunctionState]):
 
     _STATE_FIELDS = frozenset({"mode", "beam_type", "linked_imaging"})
 
+    TESTABLE = True
+
     def __init__(
         self,
         name: str,
@@ -209,6 +211,15 @@ class Autofunction(Action[AutofunctionSettings, AutofunctionState]):
         """True if the autofunction is configured for step mode."""
         return isinstance(self._settings.mode, StepModeSettings)
 
+    def test_available(self) -> bool:
+        """
+        Whether `test` can run with the current settings.
+
+        Returns:
+            False in step mode, which spreads a run over several slices.
+        """
+        return not self.is_step_mode
+
     def preparation_issues(self) -> list[str]:
         """
         Report a linked imaging that cannot take the step-mode trial values, and defaults that cannot be computed.
@@ -232,10 +243,13 @@ class Autofunction(Action[AutofunctionSettings, AutofunctionState]):
             return []
         name = self._settings.linked_imaging
         imaging = next((a for a in self._actions if a.name == name), None)
+
         if imaging is None:
             return []
+
         return [
-            f"'{name}' does not collect '{attribute}', so it cannot take the trial values."
+            f"'{name}' does not include '{attribute}' in its snapshot of the "
+            "microscope properties, so it cannot take the trial values."
             for attribute in imaging.uncollected(self.swept_attributes, self.beam_type)
         ]
 

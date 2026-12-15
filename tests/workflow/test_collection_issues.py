@@ -125,3 +125,32 @@ def test_running_keeps_stored_and_collected_properties_equal(
     workflow.run(last_slice=2)
 
     assert action.collection_issues() == []
+
+
+def test_unprepared_action_needs_a_prepare(add_action: Callable[..., Action]) -> None:
+    action = add_action(KEY, "action", properties_to_collect=WD)
+
+    assert action.needs_prepare()
+
+
+def test_prepared_action_needs_a_prepare_again_only_after_its_collection_changed(
+    prepared: Action,
+) -> None:
+    assert not prepared.needs_prepare()
+
+    prepared.settings.properties_to_collect = WD
+    assert prepared.needs_prepare()
+
+    prepared.prepare()
+    assert not prepared.needs_prepare()
+
+
+def test_property_the_microscope_cannot_collect_needs_no_prepare(
+    prepared: Action,
+) -> None:
+    # no Prepare can store it, so a Prepare would change nothing
+    prepared.settings.properties_to_collect = PropertyNames(
+        microscope=["vendor.unknown"]
+    )
+
+    assert not prepared.needs_prepare()

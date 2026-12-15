@@ -13,6 +13,7 @@ from gui_testkit.forms import (
     FakePreviews,
     button,
     children,
+    editable_controls,
     editor_at,
     field_at,
     messages,
@@ -29,6 +30,7 @@ from gui_testkit.sample_settings import (
 from PyQt6 import sip
 
 from fibsem_maestro.core.image import Image
+from fibsem_maestro.ui.forms.builder import DEFAULT_GROUP
 from fibsem_maestro.ui.forms.context import FormContext
 from fibsem_maestro.ui.forms.editors.field_label import FieldLabel
 from fibsem_maestro.ui.forms.editors.object import (
@@ -371,3 +373,57 @@ def test_destroyed_form_releases_the_settings_hooks(form_builder: FormBuilder) -
 
     # a hook left behind would redraw the stale warning on deleted widgets
     settings.offset_x = 3.0
+
+
+def test_form_groups_show_their_fields_in_declaration_order(
+    live_form: Callable[..., Form],
+) -> None:
+    form = live_form(KitchenSink(), groups={"title": "a", "flag": "a", "leaf": "b"})
+
+    assert form.groups == (DEFAULT_GROUP, "a", "b")
+    assert [label for label, _ in _row_labels(form.widget_for("a"))] == [
+        "flag",
+        "title",
+    ]
+    assert form.widget_for("b").field_widget("leaf") is not None
+    for name in ("flag", "title", "leaf"):
+        assert form.widget.field_widget(name) is None
+    assert form.widget.field_widget("count") is not None
+
+
+def test_form_group_of_a_field_not_shown_is_not_made(
+    live_form: Callable[..., Form],
+) -> None:
+    form = live_form(KitchenSink(), fields=["count"], groups={"title": "a"})
+
+    assert form.groups == (DEFAULT_GROUP,)
+
+
+def test_form_groups_commit_and_report_validity_as_one_form(
+    qtbot: QtBot, live_form: Callable[..., Form]
+) -> None:
+    settings = KitchenSink()
+    committed: list[str] = []
+    form = live_form(settings, on_commit=committed.append, groups={"title": "a"})
+
+    editor_at(form.widget_for("a"), "title").set_value("other")
+    editor_at(form.widget, "count").set_value(7)
+    assert (settings.title, settings.count) == ("other", 7)
+    assert committed == ["title", "count"]
+
+    with qtbot.waitSignal(form.validity_changed) as changed:
+        form.set_field_issue("title", "test", FieldIssue(Severity.ERROR, "Wrong."))
+    assert changed.args == [True]
+    assert form.has_errors()
+    assert form.has_errors("a")
+    assert not form.has_errors(DEFAULT_GROUP)
+
+
+def test_form_read_only_covers_every_group(live_form: Callable[..., Form]) -> None:
+    form = live_form(KitchenSink(), groups={"count": "a"})
+
+    assert editable_controls(form.widget_for("a"))
+    form.set_read_only(True)
+
+    for group in form.groups:
+        assert editable_controls(form.widget_for(group)) == []

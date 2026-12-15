@@ -8,22 +8,23 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QGridLayout,
+    QHBoxLayout,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
 from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.ui.app.errors import NotAllowedError
-from fibsem_maestro.ui.forms.editors.checklist import make_checklist
-from fibsem_maestro.ui.forms.editors.collapsible_box import (
-    TITLE_TEXT_OFFSET,
-    CollapsibleGroupBox,
+from fibsem_maestro.ui.forms.editors.checklist import (
+    CHECKLIST_MAX_ROWS,
+    fit_checklist,
+    make_checklist,
 )
+from fibsem_maestro.ui.forms.editors.collapsible_box import CollapsibleGroupBox
 from fibsem_maestro.ui.forms.editors.field_label import FieldLabel
-from fibsem_maestro.ui.forms.editors.group import GroupWrapper
 from fibsem_maestro.ui.forms.editors.object import LABEL_ROW_HEIGHT
 from fibsem_maestro.ui.forms.issues import FieldValidationError
 
@@ -35,14 +36,18 @@ if TYPE_CHECKING:
     from fibsem_maestro.ui.forms.context import FormContext
     from fibsem_maestro.workflow.propagations import PropagationRule
 
+_COLUMN_GAP = 20
+"""Space between the dependents and the property columns (px)."""
+
 
 class RuleEditor(CollapsibleGroupBox):
     """
     Displays and allows editing of a single propagation rule.
 
     A card titled by the rule: its parent and dependents. Its title line ends
-    with the "×" removing the rule; its body lists the dependents as a
-    checklist and the propagated properties as a group.
+    with the "×" removing the rule; its body shows, side by side, the
+    dependents and the propagated properties of the microscope and of each
+    beam, each a checklist under its label.
 
     Every edit goes through `AppCommands`; the rule object is only read.
 
@@ -86,11 +91,9 @@ class RuleEditor(CollapsibleGroupBox):
 
         body = QWidget()
         body.setProperty("dataclass_form", True)
-        grid = QGridLayout(body)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(6)
-        grid.setColumnStretch(1, 1)
+        columns = QHBoxLayout(body)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(_COLUMN_GAP)
         self._set_body(body)
 
         self._dep_list = QListWidget()
@@ -103,14 +106,17 @@ class RuleEditor(CollapsibleGroupBox):
         dep_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
-        # in line with the title of the properties card below, as in the forms
-        dep_label.setContentsMargins(TITLE_TEXT_OFFSET, 0, 0, 0)
+        # as tall as the labels of the property columns beside it
         dep_label.setMinimumHeight(LABEL_ROW_HEIGHT)
 
-        grid.addWidget(dep_label, 0, 0, Qt.AlignmentFlag.AlignTop)
-        # at the left of its cell: the checklist's limited width must not
-        # leave the spare width to the label column
-        grid.addWidget(self._dep_list, 0, 1, Qt.AlignmentFlag.AlignLeft)
+        dependents = QVBoxLayout()
+        dependents.setContentsMargins(0, 0, 0, 0)
+        dependents.setSpacing(4)
+        dependents.addWidget(dep_label)
+        dependents.addWidget(self._dep_list)
+        # at the top of the row; a stretch below would let the card grow
+        columns.addLayout(dependents)
+        columns.setAlignment(dependents, Qt.AlignmentFlag.AlignTop)
 
         self._props_form = form_builder.build_detached(PropertyNames, form_context)
         if rule.props_to_propagate is not None:
@@ -118,9 +124,11 @@ class RuleEditor(CollapsibleGroupBox):
 
         # connected after the initial value, so showing it commits nothing
         self._props_form.changed.connect(self._on_properties_changed)
-        self._props_widget = GroupWrapper(self._props_form.widget)
-        self._props_widget.set_title_label(FieldLabel("properties", self._props_widget))
-        grid.addWidget(self._props_widget, 1, 0, 1, 2)
+        self._props_widget = self._props_form.widget
+        self._props_widget.arrange_in_columns()
+        for checklist in self._props_widget.findChildren(QListWidget):
+            fit_checklist(checklist, max_rows=CHECKLIST_MAX_ROWS, fill_width=True)
+        columns.addWidget(self._props_widget, 1)
 
         session.structure_changed.connect(self._populate_dep_list)
         session.action_renamed.connect(self._populate_dep_list)

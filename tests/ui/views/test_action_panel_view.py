@@ -58,6 +58,7 @@ from fibsem_maestro.ui.actions_ui.spec import (
     SectionSpec,
     ToolContext,
     ToolSpec,
+    tools_for,
 )
 from fibsem_maestro.ui.app.edit_policy import permissions_for
 from fibsem_maestro.ui.app.files import WorkflowFiles
@@ -72,6 +73,8 @@ from fibsem_maestro.ui.forms.editors.field_label import FieldLabel
 from fibsem_maestro.ui.forms.editors.object import RESETS_STATE_MARK_HTML
 from fibsem_maestro.ui.schema.labels import field_name_to_label
 from fibsem_maestro.ui.views.action_panel.header import action_header_view
+from fibsem_maestro.ui.views.action_panel.pages import Page
+from fibsem_maestro.ui.views.action_panel.panel import SNAPSHOT_GROUP
 from fibsem_maestro.ui.widgets.icons import ICON_TEST
 from fibsem_maestro.ui.widgets.properties_dialog import PropertiesDialog
 
@@ -83,9 +86,13 @@ if TYPE_CHECKING:
 
     from fibsem_maestro.action.action import Action
     from fibsem_maestro.ui.composition import Composition
+    from fibsem_maestro.ui.views.action_panel.panel import ActionPanel
 
 ANY_TYPE = min(ACTION_REGISTRY)
 """Any action type: the panel treats every type alike."""
+
+TESTABLE_TYPE = "imaging"
+"""An action type whose header has the Test tool."""
 
 
 def mentions(text: str, *parts: str) -> bool:
@@ -104,7 +111,7 @@ def shown(app: Composition, action: Action) -> None:
 
 def tools_enabled(app: Composition, action: Action) -> dict[str, bool]:
     header = panel_of(app, action).header
-    return {tool.key: header.button(tool.key).isEnabled() for tool in DEFAULT_TOOLS}
+    return {tool.key: header.button(tool.key).isEnabled() for tool in tools_for(action)}
 
 
 def test_action_panel_prepare_tool_stores_props_and_enables_edit_and_apply(
@@ -116,7 +123,6 @@ def test_action_panel_prepare_tool_stores_props_and_enables_edit_and_apply(
         "prepare": True,
         "edit": False,
         "apply": False,
-        "test": True,
     }
 
     click_tool(app, action, "prepare")
@@ -148,7 +154,7 @@ def test_action_panel_tools_of_every_panel_wait_for_a_task(
 def test_action_panel_apply_and_test_tools_run_as_tasks(
     qtbot: QtBot, app: Composition
 ) -> None:
-    action = app.commands.add_action(ANY_TYPE, "first")
+    action = app.commands.add_action(TESTABLE_TYPE, "first")
     prepare_with_tool(qtbot, app, action)
 
     click_tool(app, action, "apply")
@@ -172,7 +178,7 @@ def test_action_panel_edit_tool_saves_the_reviewed_props_unless_cancelled(
         press(dialog, QDialogButtonBox.StandardButton.Cancel)
 
     def save(dialog: PropertiesDialog) -> None:
-        assert dialog.windowTitle() == "Properties of 'first'"
+        assert "'first'" in dialog.windowTitle()
         press(dialog, QDialogButtonBox.StandardButton.Save)
 
     with (
@@ -267,7 +273,6 @@ def test_action_panel_settings_are_read_only_while_running_unless_danger_mode(
         "prepare": False,
         "edit": True,
         "apply": False,
-        "test": False,
     }
 
     app.commands.set_danger_mode(False)
@@ -400,33 +405,37 @@ def test_action_panel_shows_the_registered_tool_and_sections(
 
     assert [name for name, _ in custom_ui.sections] == ["upper", "lower"]
     assert all(ctx.action is action for _, ctx in custom_ui.sections)
-    container = panel.form.widget.parentWidget()
-    assert container is not None
-    layout = container.layout()
-    assert layout is not None
-    order = [
-        item.widget()
-        for i in range(layout.count())
-        if (item := layout.itemAt(i)) is not None
+    # the upper section below the settings, the lower one below the rules
+    assert _page_content(panel, Page.SETTINGS)[:2] == [panel.form.widget, "upper"]
+    assert _page_content(panel, Page.PROPAGATIONS)[:2] == [
+        panel.propagations,
+        "lower",
     ]
-    labels = {w.text(): w for w in order if isinstance(w, QLabel)}
-    assert (
-        order.index(panel.form.widget)
-        < order.index(labels["upper"])
-        < order.index(panel.propagations)
-        < order.index(labels["lower"])
-    )
 
     panel.header.button("viewer").click()
     assert [ctx.action for ctx in custom_ui.tools] == [action]
     assert custom_ui.tools[0].parent is panel
 
 
+def _page_content(panel: ActionPanel, page: Page) -> list[object]:
+    """The widgets of a page, top to bottom; a label as its text."""
+    container = panel.page_widget(page).widget()
+    assert container is not None
+    layout = container.layout()
+    assert layout is not None
+    widgets = [
+        item.widget()
+        for i in range(layout.count())
+        if (item := layout.itemAt(i)) is not None and item.widget() is not None
+    ]
+    return [w.text() if isinstance(w, QLabel) else w for w in widgets]
+
+
 @pytest.mark.parametrize("usable", [False, True])
 def test_action_header_enables_a_tool_in_danger_mode_only_if_it_says_so(
     app: Composition, usable: bool
 ) -> None:
-    action = app.commands.add_action(ANY_TYPE, "first")
+    action = app.commands.add_action(TESTABLE_TYPE, "first")
     tool = dataclasses.replace(TEST_TOOL, usable_in_danger_mode=usable)
 
     def enabled(state: AppState, danger: bool, busy: bool = False) -> bool:
@@ -805,7 +814,8 @@ def test_action_panel_range_default_depends_on_the_swept_attribute(
 
 
 def _collection_messages(app: Composition, action: Action) -> list[str]:
-    field = field_at(panel_of(app, action).form.widget, "properties_to_collect")
+    snapshot = panel_of(app, action).form.widget_for(SNAPSHOT_GROUP)
+    field = field_at(snapshot, "properties_to_collect")
     return [issue.message for issue in field.issues()]
 
 

@@ -171,7 +171,7 @@ class LinearSweeping(BaseSettings):
         DynamicDefault(
             _default_range,
             _no_default_range,
-            "the horizontal field width of the stored properties",
+            "the horizontal field width in the snapshot",
         ),
     ] = Field(
         default=None,

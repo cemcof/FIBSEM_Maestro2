@@ -164,6 +164,7 @@ class CollapsibleGroupBox(QFrame):
         self._active = True
         self._empty = False
         self._plain = False
+        self._bare = False
         self._section = section
         self._leads: list[QWidget] = []
 
@@ -279,6 +280,21 @@ class CollapsibleGroupBox(QFrame):
         _set_bold(label, not self._plain)
         self._title_layout.insertWidget(index, label)
 
+    def show_bare(self) -> None:
+        """
+        Show only the body: no title line, no card, no insets; expanded for good.
+
+        For a box that is the only content of a page named after it.
+        """
+        self._bare = True
+        self.set_collapsed(False)
+        self._header.hide()
+        if not self._section:
+            self._plain = True
+            self.setProperty("plain", True)
+            self._restyle()
+        self._update_margins()
+
     def add_header_widget(self, widget: QWidget) -> None:
         """
         Add a widget to the title line after the title, e.g. a variant's radio button.
@@ -365,7 +381,7 @@ class CollapsibleGroupBox(QFrame):
         self._collapse_body().setVisible(
             self._active and not self._collapsed and not self._empty
         )
-        plain = not self._section and (not self._active or self._empty)
+        plain = not self._section and (self._bare or not self._active or self._empty)
         if plain != self._plain:
             self._plain = plain
             self._toggle.setVisible(not plain)
@@ -376,6 +392,9 @@ class CollapsibleGroupBox(QFrame):
 
     def _update_margins(self) -> None:
         """Margins around the title line, and below the body when it is shown."""
+        if self._bare:
+            self._outer.setContentsMargins(0, 0, 0, 0)
+            return
         if self._section:
             self._outer.setContentsMargins(0, 4, 0, 0)
             return

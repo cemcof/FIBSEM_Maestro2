@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from fibsem_maestro.ui.app.action_problems import ProblemSeverity
+from fibsem_maestro.ui.app.action_problems import ProblemArea, ProblemSeverity
 from fibsem_maestro.ui.app.run_state import AppState
 
 if TYPE_CHECKING:
@@ -48,12 +48,14 @@ class ActionIndicator:
             "Warning: <message>", errors first; shown as the mark's tooltip.
         next_to_run: Blue arrow: the next action the workflow will execute.
         slice: The action's own slice counter (tooltip "slice number: N").
+        error_areas: The areas of the action's errors (the panel marks their pages).
     """
 
     mark: ActionMark
     problems: tuple[str, ...]
     next_to_run: bool
     slice: int
+    error_areas: frozenset[ProblemArea] = frozenset()
 
 
 def mark_for(prepared: bool, problems: Sequence[ActionProblem]) -> ActionMark:
@@ -110,6 +112,11 @@ def indicators_for(
             problems=_problem_lines(own),
             next_to_run=show_arrow and action is current_or_next,
             slice=action.ctx.slice,
+            error_areas=frozenset(
+                p.area
+                for p in own
+                if p.area is not None and p.severity is ProblemSeverity.ERROR
+            ),
         )
     return indicators
 

@@ -163,9 +163,6 @@ class DriftCorrection(Action[DriftCorrectionSettings, DriftCorrectionState]):
                 self._calculate_correcting_beam_shift(after_stage_move=True)
             )
 
-    def test(self) -> None:
-        raise DriftCorrectionError(f"Testing is not implemented for {self.name}")
-
     def _calculate_correcting_beam_shift(
         self, after_stage_move: bool = False
     ) -> BeamShift:

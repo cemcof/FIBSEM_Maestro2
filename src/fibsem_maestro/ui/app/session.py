@@ -153,6 +153,27 @@ class WorkflowSession(QObject):
         """The workflow's slice counter."""
         return self._workflow.ctx.slice
 
+    def has_started(self, action: Action) -> bool:
+        """
+        Whether an action was part of the last slice the workflow finished.
+
+        Cheap: checks that a file exists. An action that ran in the slice
+        still running counts once that slice is finished.
+
+        Args:
+            action: An action of the workflow.
+
+        Returns:
+            True if the action's settings are stored for the slice before the
+            workflow's current one.
+        """
+        # the workflow's slice counter advances only when a whole slice is
+        # finished, and every action of a slice has its settings stored for it
+        finished = self._workflow.ctx.slice - 1
+        return finished >= 0 and action.ctx.settings_store.at(finished).exists(
+            "settings.yaml"
+        )
+
     def action_named(self, name: str) -> Action | None:
         """
         Find an action by its exact name.

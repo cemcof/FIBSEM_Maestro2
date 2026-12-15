@@ -60,6 +60,9 @@ LABEL_ROW_HEIGHT = 26
 _COLUMN_SPACING = 12
 """Space between the labels and the editors (px)."""
 
+_COLUMN_GAP = 20
+"""Space between the fields arranged in columns (px)."""
+
 
 @dataclass(frozen=True)
 class _FieldRow:
@@ -155,6 +158,7 @@ class ObjectWidget(QWidget, FieldEditor[T]):
         self._fields: dict[str, FieldEditor[Any]] = {}
         self._rows: dict[str, _FieldRow] = {}
         self._row_count = 0
+        self._in_columns = False
 
     def add_field(
         self,
@@ -255,13 +259,46 @@ class ObjectWidget(QWidget, FieldEditor[T]):
         )
         row.message.show()
 
+    def arrange_in_columns(self) -> None:
+        """
+        Show the fields side by side, each in a column of equal width: label above editor.
+
+        The editors keep their own width within their column; the message
+        line of a field stays below its editor. The label column of the form
+        (`align_label_columns`) no longer applies to this object.
+        """
+        self._in_columns = True
+        for name, editor in self._fields.items():
+            row = self._rows[name]
+            for widget in (row.label, cast("QWidget", editor), row.message):
+                self._layout.removeWidget(widget)
+
+        self._layout.setColumnStretch(1, 0)
+        self._layout.setColumnMinimumWidth(0, 0)
+        self._layout.setHorizontalSpacing(_COLUMN_GAP)
+        for column, (name, editor) in enumerate(self._fields.items()):
+            row = self._rows[name]
+            if row.in_column:
+                row.label.setContentsMargins(0, 0, 0, 0)
+                self._layout.addWidget(row.label, 0, column, Qt.AlignmentFlag.AlignTop)
+            self._layout.addWidget(
+                cast("QWidget", editor), 1, column, Qt.AlignmentFlag.AlignTop
+            )
+            self._layout.addWidget(row.message, 2, column)
+            self._layout.setColumnStretch(column, 1)
+        # spare height goes below the columns, not between labels and editors
+        self._layout.setRowStretch(3, 1)
+
     def natural_label_width(self) -> int:
         """
         The width the labels of this object's field rows need on one line.
 
         Returns:
-            The widest label's width (px); 0 without labelled rows (e.g. only groups).
+            The widest label's width (px); 0 without labelled rows (e.g. only
+            groups) or with the fields in columns.
         """
+        if self._in_columns:
+            return 0
         return max(
             (
                 row.label.sizeHint().width()
@@ -276,9 +313,11 @@ class ObjectWidget(QWidget, FieldEditor[T]):
         Make the label column at least this wide, so the editors start on a common column.
 
         Args:
-            width: The minimum width of the label column (px).
+            width: The minimum width of the label column (px); ignored with
+                the fields in columns.
         """
-        self._layout.setColumnMinimumWidth(0, width)
+        if not self._in_columns:
+            self._layout.setColumnMinimumWidth(0, width)
 
     def showEvent(self, a0: QShowEvent | None) -> None:
         """
@@ -410,6 +449,19 @@ class ObjectWidget(QWidget, FieldEditor[T]):
         """
         row = self._rows.get(name)
         return None if row is None else row.label
+
+    def field_card(self, name: str) -> CollapsibleGroupBox | None:
+        """
+        Return the card of a group field, whose title is the field's label.
+
+        Args:
+            name: The field key given to `add_field`.
+
+        Returns:
+            The card, or None if this form has no such field or it is no group.
+        """
+        widget = self._fields.get(name)
+        return None if widget is None else _group_of(widget)
 
     def field_widget(self, name: str) -> FieldEditor[Any] | None:
         """

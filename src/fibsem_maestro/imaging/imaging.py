@@ -61,6 +61,8 @@ class Imaging(Action[ImagingSettings, ImagingState]):
         "resolution",
     )
 
+    TESTABLE = True
+
     def __init__(
         self,
         name: str,

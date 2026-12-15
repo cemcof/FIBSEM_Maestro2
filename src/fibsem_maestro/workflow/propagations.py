@@ -133,7 +133,7 @@ class Propagations:
                 raise WorkflowError(
                     f"Rule propagates {rule.props_to_propagate} from '{parent.name}', "
                     f"but '{parent.name}' did not produce all of them; add them to "
-                    f"its properties to collect."
+                    "its snapshot of the microscope properties."
                 ) from e
 
             text_logger.debug(

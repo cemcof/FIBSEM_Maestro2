@@ -135,7 +135,7 @@ class DetailBandMetric(BaseSettings):
         DynamicDefault(
             _default_detail,
             _no_default_detail,
-            "the pixel size of the stored properties",
+            "the pixel size in the snapshot",
         ),
     ] = Field(
         default=None,

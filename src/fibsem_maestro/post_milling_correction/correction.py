@@ -87,9 +87,6 @@ class PostMillingCorrection(
     ) -> None:
         _ = state
 
-    def test(self) -> None:
-        raise PostMillingCorrectionError(f"Testing is not implemented for {self.name}")
-
     def preparation_issues(self) -> list[str]:
         """
         Report a missing default correction, and corrected actions that cannot take the correction.
@@ -185,7 +182,8 @@ class PostMillingCorrection(
             return [_no_beam_message(target)]
 
         return [
-            f"'{target.name}' does not collect '{name}', so it cannot be corrected."
+            f"'{target.name}' does not include '{name}' in its snapshot of the "
+            "microscope properties, so it cannot be corrected."
             for name in target.uncollected(self._corrected_property_names(), beam)
         ]
 

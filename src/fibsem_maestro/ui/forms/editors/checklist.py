@@ -15,6 +15,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetrics, QHelpEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
+    QWIDGETSIZE_MAX,
     QAbstractItemView,
     QListWidget,
     QSizePolicy,
@@ -257,14 +258,17 @@ def _row_width(widget: QListWidget, row: int) -> int:
 
 class _SizeFitter(QObject):
     """
-    Keeps a checklist as tall as its rows, up to `CHECKLIST_MAX_ROWS`, and as wide as its longest row.
+    Keeps a checklist as tall as its rows, up to `max_rows`, and as wide as its longest row.
 
-    The width stays between `CHECKLIST_MIN_WIDTH` and `CHECKLIST_MAX_WIDTH`.
+    The width stays between `CHECKLIST_MIN_WIDTH` and `CHECKLIST_MAX_WIDTH`,
+    unless the list fills the width it is given (`fill_width`).
     """
 
     def __init__(self, widget: QListWidget) -> None:
         super().__init__(widget)
         self._widget = widget
+        self.max_rows: int | None = CHECKLIST_MAX_ROWS
+        self.fill_width = False
         model = widget.model()
         if model is not None:
             model.rowsInserted.connect(self.fit)
@@ -311,17 +315,22 @@ class _SizeFitter(QObject):
         widget = self._widget
         count = widget.count()
         frame = 2 * widget.frameWidth()
-        widget.setFixedHeight(
-            max(1, min(count, CHECKLIST_MAX_ROWS)) * _ROW_HEIGHT + frame + 2
+        scrolls = self.max_rows is not None and count > self.max_rows
+        rows = min(count, self.max_rows) if self.max_rows is not None else count
+        widget.setFixedHeight(max(1, rows) * _ROW_HEIGHT + frame + 2)
+        widget.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            if scrolls
+            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
 
+        if self.fill_width:
+            widget.setMinimumWidth(CHECKLIST_MIN_WIDTH)
+            widget.setMaximumWidth(QWIDGETSIZE_MAX)
+            return
         widest = max((_row_width(widget, row) for row in range(count)), default=0)
         scrollbar = widget.verticalScrollBar()
-        bar = (
-            scrollbar.sizeHint().width()
-            if scrollbar is not None and count > CHECKLIST_MAX_ROWS
-            else 0
-        )
+        bar = scrollbar.sizeHint().width() if scrollbar is not None and scrolls else 0
         width = widest + frame + bar + 2
         widget.setFixedWidth(max(CHECKLIST_MIN_WIDTH, min(width, CHECKLIST_MAX_WIDTH)))
 
@@ -349,3 +358,23 @@ def make_checklist(widget: QListWidget) -> None:
     # rows differ in width, which sets the list's
     widget.setUniformItemSizes(False)
     _SizeFitter(widget)
+
+
+def fit_checklist(
+    widget: QListWidget, max_rows: int | None, fill_width: bool = False
+) -> None:
+    """
+    Change how a checklist (`make_checklist`) sizes itself; nothing for another list.
+
+    Args:
+        widget: The checklist.
+        max_rows: Rows shown before it scrolls; None to show every row.
+        fill_width: Fill the width the layout gives it, instead of being as
+            wide as its longest row.
+    """
+    fitter = widget.findChild(_SizeFitter)
+    if fitter is None:
+        return
+    fitter.max_rows = max_rows
+    fitter.fill_width = fill_width
+    fitter.fit()

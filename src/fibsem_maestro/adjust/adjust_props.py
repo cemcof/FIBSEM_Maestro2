@@ -81,6 +81,3 @@ class AdjustProps(Action[AdjustPropsSettings, AdjustPropsState]):
 
         self._microscope.set_properties(props, beam=None)
         return Produced(self.collect_properties())
-
-    def test(self) -> None:
-        raise AdjustPropsError(f"Testing is not implemented for {self.name}")
