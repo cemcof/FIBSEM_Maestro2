@@ -6,6 +6,7 @@ The sharpness history of an imaging, read from the run logs.
 """
 
 import re
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,7 +22,6 @@ if TYPE_CHECKING:
 
     from fibsem_maestro.action.action import Action
     from fibsem_maestro.criterion.sharpness import Better
-    from fibsem_maestro.ui.views.log_panel.parsing import LogLine
     from fibsem_maestro.ui.views.log_panel.reader import LogReader
 
 IMAGE_SHARPNESS = re.compile(r"^Image sharpness: (?P<value>\S+?)(?: (?P<unit>\S+))?\.$")
@@ -248,9 +248,103 @@ def chart_subject(source: str, actions: Sequence[Action]) -> ChartSubject | None
     )
 
 
+# ------------------------------------------------------------------- events
+
+
+@dataclass(frozen=True)
+class _Sharpness:
+    value: float
+    unit: str | None
+
+
+@dataclass(frozen=True)
+class _Triggered:
+    reason: str
+
+
+@dataclass(frozen=True)
+class _Started:
+    pass
+
+
+@dataclass(frozen=True)
+class _Best:
+    value: str
+
+
+@dataclass(frozen=True)
+class _SweepAgain:
+    pass
+
+
+@dataclass(frozen=True)
+class _Failed:
+    reason: str
+
+
+_Event = _Sharpness | _Triggered | _Started | _Best | _SweepAgain | _Failed
+"""What the chart needs from one log line."""
+
+
+def _event(message: str) -> _Event | None:
+    """
+    The event a message is, if the chart needs it.
+
+    Only the action's own log is read, so the action's name in the message is
+    not checked: a renamed action keeps its history.
+    """
+    if (m := IMAGE_SHARPNESS.match(message)) is not None:
+        try:
+            return _Sharpness(float(m["value"]), m["unit"])
+        except ValueError:
+            return None
+    if (m := TRIGGERED_BY_FREQUENCY.match(message)) is not None:
+        return _Triggered(m["frequency"])
+    if (m := TRIGGERED_BY_SHARPNESS.match(message)) is not None:
+        return _Triggered(f"sharpness {m['sharpness']} worse than {m['limit']}")
+    if ACTION_STARTED.match(message) is not None:
+        return _Started()
+    if (m := BEST_SWEEP_VALUE.match(message)) is not None:
+        return _Best(m["value"])
+    if SWEEP_AGAIN.match(message) is not None:
+        return _SweepAgain()
+    if (m := FAILED_AND_CONTINUING.match(message)) is not None or (
+        m := ACTION_FAILED.match(message)
+    ) is not None:
+        return _Failed(m["reason"])
+    return None
+
+
+@dataclass
+class _FileEvents:
+    """
+    The events of one log file.
+
+    Attributes:
+        size: Size of the file when it was read, in bytes; -1 if it did not exist.
+        modified: Its modification time then, in ns.
+        events: Its events, in log order.
+        final: Whether the file can no longer change; it is not looked at again.
+    """
+
+    size: int
+    modified: int
+    events: tuple[_Event, ...]
+    final: bool
+
+
+RECENT_SLICES = 5
+"""Slices of a workflow that may still be written to: the newest ones."""
+
+
 class SharpnessHistoryReader:
     """
-    Builds sharpness histories from the run logs, re-reading only changed files.
+    Builds sharpness histories from the run logs.
+
+    Each log file is read in full and only the events the chart needs are
+    kept. A file is looked at again only while its slice is among the
+    `RECENT_SLICES` newest of the subject's sources; once it has been looked
+    at while older, it is final. Not thread-safe: use it from one thread.
 
     Args:
         logs: Where the sources' logs are.
@@ -258,8 +352,11 @@ class SharpnessHistoryReader:
 
     def __init__(self, logs: LogReader) -> None:
         self._logs = logs
-        # path -> (size, modification time, parsed lines)
-        self._files: dict[Path, tuple[int, int, list[LogLine]]] = {}
+        self._files: dict[Path, _FileEvents] = {}
+
+    def clear(self) -> None:
+        """Forget every file read, e.g. after the slices were deleted and are written anew."""
+        self._files.clear()
 
     def history(self, subject: ChartSubject) -> SharpnessHistory:
         """
@@ -276,22 +373,27 @@ class SharpnessHistoryReader:
             *(af.name for af in subject.autofunctions),
             *subject.refocuses,
         ]
-        slices = self._logs.slices(sources)
+        slices = {source: self._logs.slices([source]) for source in sources}
+        newest = max((s[-1] for s in slices.values() if s), default=0)
+        oldest_recent = newest - RECENT_SLICES + 1
 
-        points, other_unit = self._points(subject, slices)
+        def events_of(source: str) -> list[tuple[int, tuple[_Event, ...]]]:
+            return [
+                (slice_index, self._events(source, slice_index, oldest_recent))
+                for slice_index in slices[source]
+            ]
+
+        points, other_unit = _points(subject.unit, events_of(subject.imaging))
         runs = tuple(
             run
             for autofunction in subject.autofunctions
-            for run in self._runs(autofunction, slices)
+            for run in _runs(autofunction, events_of(autofunction.name))
         )
         refocuses = tuple(
             (slice_index, name)
             for name in subject.refocuses
-            for slice_index in slices
-            if any(
-                (m := ACTION_STARTED.match(line.message)) and m["name"] == name
-                for line in self._lines(name, slice_index)
-            )
+            for slice_index, events in events_of(name)
+            if any(isinstance(event, _Started) for event in events)
         )
         return SharpnessHistory(
             imaging=subject.imaging,
@@ -310,54 +412,177 @@ class SharpnessHistoryReader:
             refocuses=tuple(sorted(refocuses)),
         )
 
-    def _points(
-        self, subject: ChartSubject, slices: Sequence[int]
-    ) -> tuple[tuple[SharpnessPoint, ...], int]:
-        """The sharpness of each frame, and the number of values in another unit."""
-        points: list[SharpnessPoint] = []
-        other_unit = 0
-        for slice_index in slices:
-            value: float | None = None
-            for line in self._lines(subject.imaging, slice_index):
-                if (match := IMAGE_SHARPNESS.match(line.message)) is None:
-                    continue
-                if match["unit"] != subject.unit:
-                    other_unit += 1
-                    continue
-                try:
-                    value = float(match["value"])
-                except ValueError:
-                    continue
+    def _events(
+        self, source: str, slice_index: int, oldest_recent: int
+    ) -> tuple[_Event, ...]:
+        """
+        The events of a source's log for a slice.
 
-            # a restored workflow logs the sharpness again; the last one counts
-            if value is not None:
-                points.append(SharpnessPoint(slice_index, value))
+        Args:
+            source: The source.
+            slice_index: The slice.
+            oldest_recent: The oldest slice that may still be written to.
 
-        return tuple(points), other_unit
+        Returns:
+            The events, in log order.
+        """
+        path = self._logs.log_path(source, slice_index)
+        known = self._files.get(path)
+        if known is not None and known.final:
+            return known.events
 
-    def _runs(
-        self, autofunction: LinkedAutofunction, slices: Sequence[int]
-    ) -> list[AutofunctionRun]:
-        """The runs of one autofunction, in order."""
-        runs: list[AutofunctionRun] = []
-        open_run: _RunDraft | None = None
-        trigger: tuple[int, str] | None = None
-        name = autofunction.name
+        # looked at now while old: it cannot change any more
+        final = slice_index < oldest_recent
+        try:
+            stat = path.stat()
+        except OSError:
+            self._files[path] = _FileEvents(-1, 0, (), final)
+            return ()
 
-        def close(run: _RunDraft) -> None:
-            runs.append(run.freeze(name, autofunction.step_mode))
+        if known is not None and (known.size, known.modified) == (
+            stat.st_size,
+            stat.st_mtime_ns,
+        ):
+            known.final = final
+            return known.events
 
-        for slice_index in slices:
-            for line in self._lines(name, slice_index):
-                message = line.message
-                if (m := TRIGGERED_BY_FREQUENCY.match(message)) and m["name"] == name:
-                    trigger = (slice_index, m["frequency"])
-                elif (m := TRIGGERED_BY_SHARPNESS.match(message)) and m["name"] == name:
-                    trigger = (
-                        slice_index,
-                        f"sharpness {m['sharpness']} worse than {m['limit']}",
-                    )
-                elif (m := ACTION_STARTED.match(message)) and m["name"] == name:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return known.events if known is not None else ()
+        # the last line may still be being written
+        complete = text[: text.rfind("\n") + 1]
+        events = tuple(
+            event
+            for raw in complete.splitlines()
+            if (line := parse_line(raw)) is not None
+            and (event := _event(line.message)) is not None
+        )
+        self._files[path] = _FileEvents(stat.st_size, stat.st_mtime_ns, events, final)
+        return events
+
+
+class HistoryWorker:
+    """
+    Builds sharpness histories on a background thread, one at a time.
+
+    Requests made while a history is being built are merged: only the
+    subject requested last is built next. `clear` runs on the same thread, in
+    order, and a history built before it is never handed out.
+
+    Args:
+        reader: The reader; used only on the worker's thread from now on.
+    """
+
+    def __init__(self, reader: SharpnessHistoryReader) -> None:
+        self._reader = reader
+        self._executor = ThreadPoolExecutor(max_workers=1)
+        self._wanted: ChartSubject | None = None
+        self._generation = 0
+        # the history being built: its subject, generation and future
+        self._building: tuple[ChartSubject, int, Future[SharpnessHistory]] | None = None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a history is requested and not yet handed out."""
+        return self._building is not None or self._wanted is not None
+
+    def request(self, subject: ChartSubject) -> None:
+        """
+        Ask for the history of a subject; `collect` hands it out when built.
+
+        Args:
+            subject: The imaging and the actions linked to it.
+        """
+        self._wanted = subject
+        self._start()
+
+    def clear(self) -> None:
+        """Forget every file read; histories built before are dropped."""
+        self._generation += 1
+        self._executor.submit(self._reader.clear)
+
+    def collect(self) -> SharpnessHistory | None:
+        """
+        The history built for the latest request, if one is ready.
+
+        Returns:
+            The history, or None if none is ready (or the one built is out of
+            date: of another subject, or from before a `clear`).
+        """
+        if self._building is None or not self._building[2].done():
+            return None
+        subject, generation, future = self._building
+        self._building = None
+        try:
+            history = future.result()
+        except Exception:
+            # e.g. a log file removed while being read; the next request retries
+            history = None
+
+        current = generation == self._generation and subject == self._wanted
+        if current:
+            self._wanted = None
+        self._start()
+        return history if current else None
+
+    def shutdown(self) -> None:
+        """Stop the thread once the history being built is done."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _start(self) -> None:
+        """Build the wanted history if nothing is being built."""
+        if self._building is not None or self._wanted is None:
+            return
+        subject = self._wanted
+        self._building = (
+            subject,
+            self._generation,
+            self._executor.submit(self._reader.history, subject),
+        )
+
+
+def _points(
+    unit: str | None, slices: Sequence[tuple[int, tuple[_Event, ...]]]
+) -> tuple[tuple[SharpnessPoint, ...], int]:
+    """The sharpness of each frame, and the number of values in another unit."""
+    points: list[SharpnessPoint] = []
+    other_unit = 0
+    for slice_index, events in slices:
+        value: float | None = None
+        for event in events:
+            if not isinstance(event, _Sharpness):
+                continue
+            if event.unit != unit:
+                other_unit += 1
+                continue
+            value = event.value
+
+        # a restored workflow logs the sharpness again; the last one counts
+        if value is not None:
+            points.append(SharpnessPoint(slice_index, value))
+
+    return tuple(points), other_unit
+
+
+def _runs(
+    autofunction: LinkedAutofunction,
+    slices: Sequence[tuple[int, tuple[_Event, ...]]],
+) -> list[AutofunctionRun]:
+    """The runs of one autofunction, in order."""
+    runs: list[AutofunctionRun] = []
+    open_run: _RunDraft | None = None
+    trigger: tuple[int, str] | None = None
+
+    def close(run: _RunDraft) -> None:
+        runs.append(run.freeze(autofunction.name, autofunction.step_mode))
+
+    for slice_index, events in slices:
+        for event in events:
+            match event:
+                case _Triggered(reason=reason):
+                    trigger = (slice_index, reason)
+                case _Started():
                     if open_run is not None and open_run.finished:
                         close(open_run)
                         open_run = None
@@ -365,51 +590,24 @@ class SharpnessHistoryReader:
                         open_run = _RunDraft(trigger)
                         trigger = None
                     open_run.ran_on(slice_index)
-                elif open_run is None:
-                    continue
-                elif m := BEST_SWEEP_VALUE.match(message):
-                    open_run.best = m["value"]
+                case _Best(value=value) if open_run is not None:
+                    open_run.best = value
                     open_run.finished = True
-                elif SWEEP_AGAIN.match(message):
+                case _SweepAgain() if open_run is not None:
                     open_run.sweeps += 1
                     open_run.finished = False
-                elif (
-                    (m := FAILED_AND_CONTINUING.match(message))
-                    or (m := ACTION_FAILED.match(message))
-                ) and m["name"] == name:
-                    open_run.failure = m["reason"]
+                case _Failed(reason=reason) if open_run is not None:
+                    open_run.failure = reason
                     open_run.finished = True
+                case _:
+                    pass
 
-        if open_run is not None:
-            close(open_run)
-        # a request still waiting for the queue
-        if trigger is not None:
-            waiting = _RunDraft(trigger)
-            close(waiting)
-        return runs
-
-    def _lines(self, source: str, slice_index: int) -> list[LogLine]:
-        """The parsed lines of a source's log for a slice; read again only if it changed."""
-        path = self._logs.log_path(source, slice_index)
-        try:
-            stat = path.stat()
-        except OSError:
-            self._files.pop(path, None)
-            return []
-
-        cached = self._files.get(path)
-        if cached is not None and cached[:2] == (stat.st_size, stat.st_mtime_ns):
-            return cached[2]
-
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return []
-        # the last line may still be being written
-        complete = text[: text.rfind("\n") + 1]
-        lines = [parsed for raw in complete.splitlines() if (parsed := parse_line(raw))]
-        self._files[path] = (stat.st_size, stat.st_mtime_ns, lines)
-        return lines
+    if open_run is not None:
+        close(open_run)
+    # a request still waiting for the queue
+    if trigger is not None:
+        close(_RunDraft(trigger))
+    return runs
 
 
 class _RunDraft:

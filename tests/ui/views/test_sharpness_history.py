@@ -1,12 +1,15 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-"""The sharpness chart: the history read from the run logs, its drawing, and the panel mode."""
+"""The sharpness history: what is read from the run logs, and how often."""
 
-from typing import TYPE_CHECKING
+import shutil
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from matplotlib.figure import Figure
+from gui_testkit.run_logs import RunLogs
 
 from fibsem_maestro.core.detail_band import DetailBand
 from fibsem_maestro.core.frequency import Every
@@ -24,15 +27,10 @@ from fibsem_maestro.settings.criterion_settings import (
 from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.settings.sweeping_settings import LinearSweeping
 from fibsem_maestro.ui.views.log_panel.reader import WORKFLOW_SOURCE, LogReader
-from fibsem_maestro.ui.views.log_panel.sharpness_chart import (
-    ChartTarget,
-    TargetKind,
-    draw_history,
-    tooltip_at,
-)
 from fibsem_maestro.ui.views.log_panel.sharpness_history import (
-    AutofunctionRun,
+    RECENT_SLICES,
     ChartSubject,
+    HistoryWorker,
     LinkedAutofunction,
     SharpnessHistory,
     SharpnessHistoryReader,
@@ -43,51 +41,18 @@ from fibsem_maestro.ui.views.log_panel.sharpness_history import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
-
-    from pytestqt.qtbot import QtBot
 
     from fibsem_maestro.action.action import Action
     from fibsem_maestro.ui.app.session import WorkflowSession
-    from fibsem_maestro.ui.composition import Composition
-
-POLL_TIMEOUT_MS = 5_000
-"""Comfortably more than the panel's one-second poll."""
 
 CRITERION = CriterionSettings(
     sharpness_metric=BandpassMetric(detail=DetailBand(5.0, 30.0))
 )
 
 
-class Logs:
-    """Writes run-log lines as the actions do: one file per source and slice."""
-
-    def __init__(self, workflow_dir: Path) -> None:
-        self.reader = LogReader(workflow_dir)
-        self._second = 0
-
-    def write(
-        self, source: str, slice_index: int, message: str, level: str = "INFO"
-    ) -> None:
-        self._second += 1
-        minute, second = divmod(self._second, 60)
-        path = self.reader.log_path(source, slice_index)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(
-                f"2026-12-08 10:{minute:02d}:{second:02d},000 [{source}] {level}: {message}\n"
-            )
-
-    def sharpness(self, slice_index: int, text: str) -> None:
-        self.write("imaging", slice_index, f"Image sharpness: {text}.")
-
-    def started(self, source: str, slice_index: int) -> None:
-        self.write(source, slice_index, f"Started '{source}' for slice {slice_index}.")
-
-
 @pytest.fixture
-def logs(tmp_path: Path) -> Logs:
-    return Logs(tmp_path)
+def logs(tmp_path: Path) -> RunLogs:
+    return RunLogs(tmp_path)
 
 
 def subject(
@@ -101,18 +66,15 @@ STIGMATOR = LinkedAutofunction("stig", limit=None, step_mode=True, before_imagin
 
 
 def history_of(
-    logs: Logs, *autofunctions: LinkedAutofunction, **kwargs: tuple[str, ...]
+    logs: RunLogs, *autofunctions: LinkedAutofunction, **kwargs: tuple[str, ...]
 ) -> SharpnessHistory:
     return SharpnessHistoryReader(logs.reader).history(
         subject(*autofunctions, **kwargs)
     )
 
 
-# ------------------------------------------------------------- the history
-
-
 def test_history_takes_the_last_sharpness_of_each_slice_in_the_criterion_s_unit(
-    logs: Logs,
+    logs: RunLogs,
 ) -> None:
     logs.sharpness(1, "5.1 nm")
     logs.sharpness(2, "5.4 nm")
@@ -127,7 +89,9 @@ def test_history_takes_the_last_sharpness_of_each_slice_in_the_criterion_s_unit(
     assert history.other_unit_points == 1
 
 
-def test_history_reads_a_run_triggered_by_the_execution_frequency(logs: Logs) -> None:
+def test_history_reads_a_run_triggered_by_the_execution_frequency(
+    logs: RunLogs,
+) -> None:
     logs.write(
         "focus",
         4,
@@ -144,7 +108,7 @@ def test_history_reads_a_run_triggered_by_the_execution_frequency(logs: Logs) ->
     assert run.finished and run.failure is None and run.sweeps == 1
 
 
-def test_history_reads_a_run_that_waited_for_the_queue(logs: Logs) -> None:
+def test_history_reads_a_run_that_waited_for_the_queue(logs: RunLogs) -> None:
     logs.write(
         "focus",
         2,
@@ -170,7 +134,7 @@ def test_history_reads_a_run_that_waited_for_the_queue(logs: Logs) -> None:
 
 
 def test_history_reads_a_step_run_over_several_slices_and_its_trial_frames(
-    logs: Logs,
+    logs: RunLogs,
 ) -> None:
     logs.write(
         "stig",
@@ -200,7 +164,9 @@ def test_history_reads_a_step_run_over_several_slices_and_its_trial_frames(
     assert history.trial_slices == tuple((s, "stig") for s in (2, 3, 4, 5))
 
 
-def test_history_trial_frames_of_an_autofunction_before_the_imaging(logs: Logs) -> None:
+def test_history_trial_frames_of_an_autofunction_before_the_imaging(
+    logs: RunLogs,
+) -> None:
     for slice_index in (1, 2, 3):
         logs.started("stig", slice_index)
     logs.write("stig", 3, "Best sweep value: stigmator_x=0.01.")
@@ -222,7 +188,7 @@ def test_history_trial_frames_of_an_autofunction_before_the_imaging(logs: Logs) 
     ],
     ids=["continuing", "stopping"],
 )
-def test_history_reads_a_failed_run(logs: Logs, message: str, level: str) -> None:
+def test_history_reads_a_failed_run(logs: RunLogs, message: str, level: str) -> None:
     logs.write(
         "focus",
         3,
@@ -237,7 +203,7 @@ def test_history_reads_a_failed_run(logs: Logs, message: str, level: str) -> Non
     assert run.finished
 
 
-def test_history_shows_a_request_still_waiting(logs: Logs) -> None:
+def test_history_shows_a_request_still_waiting(logs: RunLogs) -> None:
     logs.write(
         "focus",
         7,
@@ -251,7 +217,7 @@ def test_history_shows_a_request_still_waiting(logs: Logs) -> None:
     assert not run.finished
 
 
-def test_history_lists_the_refocus_runs_and_the_limits(logs: Logs) -> None:
+def test_history_lists_the_refocus_runs_and_the_limits(logs: RunLogs) -> None:
     logs.started("refocus", 3)
     logs.started("refocus", 4)
     logs.write(
@@ -264,7 +230,7 @@ def test_history_lists_the_refocus_runs_and_the_limits(logs: Logs) -> None:
     assert history.limits == (SharpnessLimit("focus", 6.0),)
 
 
-def test_history_follows_lines_written_after_the_last_read(logs: Logs) -> None:
+def test_history_follows_lines_written_after_the_last_read(logs: RunLogs) -> None:
     reader = SharpnessHistoryReader(logs.reader)
     logs.sharpness(1, "5.1 nm")
     assert len(reader.history(subject()).points) == 1
@@ -276,9 +242,6 @@ def test_history_follows_lines_written_after_the_last_read(logs: Logs) -> None:
         SharpnessPoint(1, 5.0),
         SharpnessPoint(2, 5.3),
     )
-
-
-# -------------------------------------------------------------- the subject
 
 
 def test_chart_subject_is_an_imaging_with_a_criterion_and_its_linked_actions(
@@ -317,9 +280,6 @@ def test_chart_subject_is_none_without_an_imaging_with_a_criterion(
 
     for source in ("plain", "focus", "all", WORKFLOW_SOURCE, "missing"):
         assert chart_subject(source, actions) is None, source
-
-
-# ------------------------------------------------- the messages of a real run
 
 
 def test_history_reads_what_a_real_run_logs(
@@ -370,152 +330,171 @@ def test_history_reads_what_a_real_run_logs(
     assert history.trial_slices
 
 
-# ---------------------------------------------------------------- the chart
-
-
-def chart_history(**changes: object) -> SharpnessHistory:
-    values: dict[str, object] = {
-        "imaging": "imaging",
-        "metric": "frc",
-        "unit": "nm",
-        "better": Better.LOWER,
-        "points": (
-            SharpnessPoint(1, 5.0),
-            SharpnessPoint(2, 6.5),
-            SharpnessPoint(3, 5.2),
-        ),
-        "other_unit_points": 0,
-        "limits": (SharpnessLimit("focus", 6.0),),
-        "runs": (
-            AutofunctionRun(
-                "focus", 2, "every 2 slices", (2,), 1, "WD", None, True, False
-            ),
-            AutofunctionRun(
-                "stig", 2, "every 9 slices", (2, 3), 1, None, None, False, True
-            ),
-        ),
-        "trial_slices": ((3, "stig"),),
-        "refocuses": ((3, "refocus"),),
-    }
-    values.update(changes)
-    return SharpnessHistory(**values)
-
-
-def identity(x: float, y: float) -> tuple[float, float]:
-    return x, y
-
-
-def test_tooltip_prefers_a_point_to_a_line_and_joins_equal_lines() -> None:
-    targets = [
-        ChartTarget(TargetKind.VERTICAL, 10, 0, "first run"),
-        ChartTarget(TargetKind.VERTICAL, 10, 0, "second run"),
-        ChartTarget(TargetKind.POINT, 12, 50, "a frame"),
-        ChartTarget(TargetKind.HORIZONTAL, 0, 80, "a limit"),
-    ]
-
-    assert tooltip_at(targets, (13, 51), identity) == "a frame"
-    joined = tooltip_at(targets, (11, 0), identity)
-    assert joined is not None and "first run" in joined and "second run" in joined
-    assert tooltip_at(targets, (40, 81), identity) == "a limit"
-    assert tooltip_at(targets, (40, 20), identity) is None
-
-
-@pytest.mark.parametrize("better", [Better.LOWER, Better.HIGHER])
-def test_chart_puts_sharper_up(better: Better) -> None:
-    ax = Figure().add_subplot(111)
-
-    draw_history(ax, chart_history(better=better))
-
-    bottom, top = ax.get_ylim()
-    # lower values are sharper for FRC, so the axis runs from high to low
-    assert bool(bottom > top) == (better is Better.LOWER)
-
-
-def test_chart_gives_frames_limits_runs_and_refocuses_tooltips() -> None:
-    ax = Figure().add_subplot(111)
-
-    targets = draw_history(ax, chart_history())
-
-    texts = "\n".join(t.text for t in targets)
-    assert "slice 2\n6.5 nm" in texts
-    assert "trial frame (stig)" in texts
-    assert "focus limit: 6 nm" in texts
-    assert "every 2 slices" in texts and "every 9 slices" in texts
-    assert "refocus" in texts
-
-
-def test_chart_without_data_shows_nothing_to_hover() -> None:
-    ax = Figure().add_subplot(111)
-
-    assert draw_history(ax, chart_history(points=(), runs=())) == []
-
-
-# ---------------------------------------------------------------- the panel
-
-
-def add_charted_imaging(app: Composition) -> Logs:
-    imaging = app.commands.add_action("imaging", "imaging")
-    imaging.settings.criterion = CriterionSettings(sharpness_metric=FrcMetric())
-    app.session.commit_settings(imaging)
-    return Logs(app.session.workflow_dir)
-
-
-def test_log_panel_sharpness_mode_charts_only_an_imaging_with_a_criterion(
-    app: Composition,
-) -> None:
-    logs = add_charted_imaging(app)
-    app.commands.add_action("imaging", "plain")
-    logs.sharpness(1, "5.2 nm")
-    panel = app.window.log_panel
-
-    panel.sharpness_button.click()
-    # the chart spans every slice and every level
-    assert panel.slice_combo.isHidden() and panel.level_combo.isHidden()
-
-    panel.source_combo.setCurrentText("plain")
-    chart = panel.sharpness_chart
-    assert not chart.showing_chart
-    assert "plain" in chart.hint.text()
-
-    panel.source_combo.setCurrentText("imaging")
-    assert chart.showing_chart
-    assert chart.history is not None
-    assert chart.history.points == (SharpnessPoint(1, 5.2),)
-
-    panel.logs_button.click()
-    assert not panel.slice_combo.isHidden() and not panel.level_combo.isHidden()
-
-
-def test_log_panel_chart_follows_new_frames_and_keeps_a_zoom(
-    qtbot: QtBot, app: Composition
-) -> None:
-    logs = add_charted_imaging(app)
-    logs.sharpness(1, "5.2 nm")
-    logs.sharpness(2, "5.4 nm")
-    panel = app.window.log_panel
-    panel.sharpness_button.click()
-    panel.source_combo.setCurrentText("imaging")
-    chart = panel.sharpness_chart
-    chart.axes.set_xlim(1.5, 2.5)
-
-    logs.sharpness(3, "5.3 nm")
-    qtbot.waitUntil(
-        lambda: chart.history is not None and len(chart.history.points) == 3,
-        timeout=POLL_TIMEOUT_MS,
+def test_history_of_a_renamed_autofunction_keeps_its_past_runs(logs: RunLogs) -> None:
+    # logged under its old name; renaming moved its logs to its new directory
+    logs.write(
+        "focus",
+        2,
+        "'old name' triggered: slice 2 matches execution frequency (every 2 slices).",
     )
+    logs.write("focus", 2, "Started 'old name' for slice 2.")
+    logs.write("focus", 2, "Best sweep value: working_distance=4.0e+06.")
 
-    assert chart.axes.get_xlim() == (1.5, 2.5)
+    (run,) = history_of(logs, FOCUS).runs
+
+    assert (run.triggered, run.slices, run.finished) == (2, (2,), True)
 
 
-def test_log_panel_chart_shows_a_frame_s_tooltip(app: Composition) -> None:
-    logs = add_charted_imaging(app)
-    logs.sharpness(4, "5.25 nm")
-    panel = app.window.log_panel
-    panel.sharpness_button.click()
-    panel.source_combo.setCurrentText("imaging")
-    chart = panel.sharpness_chart
+@pytest.fixture
+def looked_at(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Every log file statted, in order."""
+    paths: list[Path] = []
+    stat = Path.stat
 
-    x, y = chart.axes.transData.transform((4, 5.25))
+    def recording(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path.name == "run.log":
+            paths.append(path)
+        return stat(path, *args, **kwargs)
 
-    text = chart.tooltip_at(float(x), float(y))
-    assert text is not None and "slice 4" in text and "5.25 nm" in text
+    monkeypatch.setattr(Path, "stat", recording)
+    return paths
+
+
+def slices_looked_at(paths: list[Path], source: str) -> set[int]:
+    return {
+        int(p.parent.name.split("_")[1])
+        for p in paths
+        if p.parent.parent.name == source
+    }
+
+
+def test_history_looks_again_only_at_the_newest_slices(
+    logs: RunLogs, looked_at: list[Path]
+) -> None:
+    for slice_index in range(1, 21):
+        logs.sharpness(slice_index, "5.0 nm")
+    reader = SharpnessHistoryReader(logs.reader)
+    reader.history(subject())
+    looked_at.clear()
+
+    reader.history(subject())
+
+    # with hundreds of slices, every log was statted every second
+    newest = set(range(21 - RECENT_SLICES, 21))
+    assert slices_looked_at(looked_at, "imaging") == newest
+
+
+def test_history_counts_the_newest_slices_of_all_its_sources_together(
+    logs: RunLogs, looked_at: list[Path]
+) -> None:
+    # the autofunction last logged long ago; its own newest slices are final
+    logs.started("focus", 2)
+    for slice_index in range(1, 21):
+        logs.sharpness(slice_index, "5.0 nm")
+    reader = SharpnessHistoryReader(logs.reader)
+    reader.history(subject(FOCUS))
+    looked_at.clear()
+
+    reader.history(subject(FOCUS))
+
+    assert slices_looked_at(looked_at, "focus") == set()
+
+
+def test_history_reads_what_a_slice_got_while_the_chart_was_away(
+    logs: RunLogs,
+) -> None:
+    reader = SharpnessHistoryReader(logs.reader)
+    logs.sharpness(3, "5.0 nm")
+    logs.write(
+        "focus",
+        3,
+        "'focus' triggered: slice 3 matches execution frequency (every 3 slices).",
+    )
+    logs.started("focus", 3)
+    (run,) = reader.history(subject(FOCUS)).runs
+    assert not run.finished
+
+    # the run ends after the last read, then many slices pass unread
+    logs.write("focus", 3, "Best sweep value: working_distance=4.0e+06.")
+    for slice_index in range(4, 31):
+        logs.sharpness(slice_index, "5.1 nm")
+
+    history = reader.history(subject(FOCUS))
+
+    (run,) = history.runs
+    assert run.finished and run.best is not None
+    # the slices never read before are read too
+    assert [p.slice for p in history.points] == list(range(3, 31))
+
+
+def test_history_after_clearing_shows_slices_written_anew(logs: RunLogs) -> None:
+    reader = SharpnessHistoryReader(logs.reader)
+    for slice_index in range(1, 21):
+        logs.sharpness(slice_index, "5.0 nm")
+    reader.history(subject())
+
+    # starting over deletes the slices and writes them anew
+    shutil.rmtree(logs.reader.source_dir("imaging"))
+    logs.sharpness(1, "7.0 nm")
+    reader.clear()
+
+    assert reader.history(subject()).points == (SharpnessPoint(1, 7.0),)
+
+
+class _GatedReader:
+    """Builds the given histories in turn, each only when let through; counts the clears."""
+
+    def __init__(self, *histories: SharpnessHistory) -> None:
+        self.gate = threading.Event()
+        self.clears = 0
+        self._histories = list(histories)
+
+    def history(self, _: ChartSubject) -> SharpnessHistory:
+        self.gate.wait(timeout=5)
+        return self._histories.pop(0)
+
+    def clear(self) -> None:
+        self.clears += 1
+
+
+def _collect(worker: HistoryWorker) -> list[SharpnessHistory]:
+    collected: list[SharpnessHistory] = []
+    for _ in range(500):
+        if (history := worker.collect()) is not None:
+            collected.append(history)
+        if not worker.busy:
+            return collected
+        threading.Event().wait(0.01)
+    raise AssertionError("the worker never finished")
+
+
+def test_worker_drops_a_history_built_before_clearing(logs: RunLogs) -> None:
+    logs.sharpness(1, "5.0 nm")
+    stale = SharpnessHistoryReader(logs.reader).history(subject())
+    logs.sharpness(2, "5.2 nm")
+    fresh = SharpnessHistoryReader(logs.reader).history(subject())
+    reader = _GatedReader(stale, fresh)
+    worker = HistoryWorker(cast("SharpnessHistoryReader", reader))
+
+    worker.request(subject())
+    worker.clear()
+    reader.gate.set()
+    collected = _collect(worker)
+    worker.shutdown()
+
+    # the one built before the clear was dropped, and built again after it
+    assert collected == [fresh]
+    assert reader.clears == 1
+
+
+def test_worker_hands_out_only_the_subject_requested_last(logs: RunLogs) -> None:
+    logs.sharpness(1, "5.0 nm")
+    worker = HistoryWorker(SharpnessHistoryReader(logs.reader))
+    other = ChartSubject("other", "frc", "nm", Better.LOWER, (), ())
+
+    worker.request(other)
+    worker.request(subject())
+    collected = _collect(worker)
+    worker.shutdown()
+
+    assert [h.imaging for h in collected] == ["imaging"]

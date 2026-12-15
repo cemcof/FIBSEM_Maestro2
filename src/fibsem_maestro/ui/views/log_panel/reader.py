@@ -4,6 +4,7 @@
 """Incremental reading of the per-slice `run.log` files of a workflow's sources."""
 
 import contextlib
+import os
 from typing import TYPE_CHECKING
 
 from fibsem_maestro.ui.views.log_panel.parsing import LogLine, level_value, parse_line
@@ -90,12 +91,15 @@ class LogReader:
         """
         slice_indices: set[int] = set()
         for source in sources:
-            source_dir = self.source_dir(source)
-            if source_dir.exists():
-                for d in source_dir.iterdir():
-                    if d.is_dir() and d.name.startswith("slice_"):
+            # the listing says which entries are directories: no stat per entry
+            with (
+                contextlib.suppress(FileNotFoundError),
+                os.scandir(self.source_dir(source)) as entries,
+            ):
+                for entry in entries:
+                    if entry.name.startswith("slice_") and entry.is_dir():
                         with contextlib.suppress(IndexError, ValueError):
-                            slice_indices.add(int(d.name.split("_")[1]))
+                            slice_indices.add(int(entry.name.split("_")[1]))
         return sorted(slice_indices)
 
     def has_slice(self, sources: Sequence[str], slice_index: int) -> bool:

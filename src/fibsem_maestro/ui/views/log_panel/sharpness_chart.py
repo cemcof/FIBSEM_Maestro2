@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import QLabel, QStackedWidget, QToolTip, QVBoxLayout, QWidg
 from fibsem_maestro.criterion.sharpness import Better
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from matplotlib.axes import Axes
     from matplotlib.backend_bases import Event
@@ -37,7 +37,19 @@ REFOCUS_COLOR = "#9b7fe0"
 FAILURE_COLOR = "#e05252"
 
 ACTION_COLORS = ("#4fa3e0", "#e0a030", "#5cc28a", "#e06fb0", "#b0d040", "#40c8d0")
-"""Colors of the autofunctions, in the order they first appear."""
+"""Colors of the autofunctions, handed out as they are linked."""
+
+SWEEP_MARKER_SIZE = 11.0
+"""Size of the triangle holding a run's number of sweeps, in points."""
+
+LABEL_TOP_GAP = SWEEP_MARKER_SIZE / 2 + 2
+"""How far below the top a run's label starts, clear of its marker, in points."""
+
+RUN_LABEL_SIZE = 7.0
+"""Font size of a run's label, in points."""
+
+MAX_BAND_SHARE = 0.6
+"""Largest share of the chart's height the band of run labels may take."""
 
 HIT_RADIUS_PX = 6.0
 """How close the pointer must be to a point or line to show its tooltip, in pixels."""
@@ -70,6 +82,43 @@ class ChartTarget:
     x: float
     y: float
     text: str
+
+
+class ColorBook:
+    """
+    The colour of each autofunction linked to an imaging.
+
+    An autofunction gets the first free colour when it is first seen linked,
+    and keeps it while it stays linked; unlinking frees it. Autofunctions seen
+    together get colours in workflow order.
+    """
+
+    def __init__(self) -> None:
+        # imaging -> autofunction -> index into ACTION_COLORS (may exceed it)
+        self._indices: dict[str, dict[str, int]] = {}
+
+    def colors(self, imaging: str, autofunctions: Sequence[str]) -> dict[str, str]:
+        """
+        The colours of the autofunctions now linked to an imaging.
+
+        Args:
+            imaging: The imaging's name.
+            autofunctions: The linked autofunctions' names, in workflow order.
+
+        Returns:
+            The colour of each linked autofunction.
+        """
+        indices = self._indices.setdefault(imaging, {})
+        for name in [n for n in indices if n not in autofunctions]:
+            del indices[name]
+        for name in autofunctions:
+            if name not in indices:
+                used = set(indices.values())
+                indices[name] = next(i for i in range(len(used) + 1) if i not in used)
+        return {
+            name: ACTION_COLORS[index % len(ACTION_COLORS)]
+            for name, index in indices.items()
+        }
 
 
 def tooltip_at(
@@ -150,14 +199,31 @@ def _run_text(run: AutofunctionRun) -> str:
     return "\n".join(lines)
 
 
-def _short_reason(run: AutofunctionRun) -> str:
-    """The reason as written next to the line."""
-    if run.reason.startswith("sharpness"):
-        return "sharpness"
-    return run.reason
+def _band_share(ax: Axes, runs: Sequence[AutofunctionRun]) -> float:
+    """
+    The share of the axes' height the band of run markers and labels needs.
+
+    Args:
+        ax: The axes, at the size they are drawn at.
+        runs: The runs drawn.
+
+    Returns:
+        The share, 0 if no run started.
+    """
+    names = [run.action for run in runs if run.started is not None]
+    if not names:
+        return 0.0
+    # a rotated label is as tall as its text is long: about 0.6 em per character
+    label_pt = max(len(f" {name} ") for name in names) * RUN_LABEL_SIZE * 0.6
+    axes_pt = ax.bbox.height * 72.0 / ax.figure.dpi
+    if axes_pt <= 0:
+        return MAX_BAND_SHARE
+    return min((LABEL_TOP_GAP + label_pt) / axes_pt, MAX_BAND_SHARE)
 
 
-def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
+def draw_history(
+    ax: Axes, history: SharpnessHistory, colors: Mapping[str, str]
+) -> list[ChartTarget]:
     """
     Draw a sharpness history.
 
@@ -192,7 +258,10 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
         ax.set_yticks([])
         return []
 
-    colors = _action_colors(history)
+    def color_of(action: str) -> str:
+        # an autofunction unlinked since the history was read
+        return colors.get(action, TEXT_COLOR)
+
     targets: list[ChartTarget] = []
     trials = dict(history.trial_slices)
 
@@ -208,7 +277,7 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
                 point.value,
                 "o",
                 mfc="none",
-                mec=colors[action],
+                mec=color_of(action),
                 ms=4,
                 zorder=4,
             )
@@ -224,16 +293,21 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
     if values:
         low, high = min(values), max(values)
         pad = (high - low) * 0.15 or abs(high) * 0.1 or 1.0
+        low, high = low - pad, high + pad
+        # an empty band above the sharpest frame holds the runs' markers and
+        # labels, so they never cover a frame or a limit
+        share = _band_share(ax, history.runs)
+        band = (high - low) * share / (1 - share)
         sharp_end, blurred_end = (
-            (high + pad, low - pad)
+            (high + band, low)
             if history.better is Better.HIGHER
-            else (low - pad, high + pad)
+            else (low - band, high)
         )
         ax.set_ylim(blurred_end, sharp_end)
     blurred_end, sharp_end = ax.get_ylim()
 
     for limit in history.limits:
-        color = colors[limit.action]
+        color = color_of(limit.action)
         ax.axhline(limit.value, color=color, ls="--", lw=1, zorder=2)
         ax.text(
             0.998,
@@ -256,7 +330,7 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
 
     labelled: dict[int, int] = {}
     for run in history.runs:
-        color = FAILURE_COLOR if run.failure is not None else colors[run.action]
+        color = FAILURE_COLOR if run.failure is not None else color_of(run.action)
         text = _run_text(run)
         if run.triggered is not None and run.triggered != run.started:
             ax.axvline(run.triggered, color=color, ls=":", lw=1, zorder=2)
@@ -274,29 +348,32 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
         side = labelled.get(started, 0)
         labelled[started] = side + 1
         if side < 2:
-            ax.text(
-                started,
-                sharp_end,
-                f" {run.action}: {_short_reason(run)} ",
+            ax.annotate(
+                f" {run.action} ",
+                (started, sharp_end),
+                xytext=(0, -LABEL_TOP_GAP),
+                textcoords="offset points",
                 rotation=90,
                 va="top",
                 ha="right" if side == 0 else "left",
                 color=color,
-                fontsize=7,
+                fontsize=RUN_LABEL_SIZE,
                 clip_on=True,
             )
-        if run.failure is not None or run.sweeps > 1:
-            marker = "x" if run.failure is not None else "v"
+        if run.failure is not None:
             ax.plot(
                 started,
                 sharp_end,
-                marker,
+                "x",
                 color=color,
                 ms=7,
                 mew=2,
                 clip_on=False,
                 zorder=5,
             )
+            targets.append(ChartTarget(TargetKind.MARKER, started, sharp_end, text))
+        elif run.sweeps > 1:
+            _draw_sweep_count(ax, started, sharp_end, run.sweeps, color)
             targets.append(ChartTarget(TargetKind.MARKER, started, sharp_end, text))
 
     for slice_index, name in history.refocuses:
@@ -343,6 +420,36 @@ def draw_history(ax: Axes, history: SharpnessHistory) -> list[ChartTarget]:
     return targets
 
 
+def _draw_sweep_count(
+    ax: Axes, slice_index: int, y: float, sweeps: int, color: str
+) -> None:
+    """A triangle at the top of a run's line with the number of its sweeps inside."""
+    ax.plot(
+        slice_index,
+        y,
+        "v",
+        color=color,
+        ms=SWEEP_MARKER_SIZE,
+        clip_on=False,
+        zorder=5,
+    )
+    # a downward triangle's area lies above its centre: lift the number into it
+    ax.annotate(
+        str(sweeps),
+        (slice_index, y),
+        xytext=(0, SWEEP_MARKER_SIZE / 6),
+        textcoords="offset points",
+        ha="center",
+        va="center",
+        color=BACKGROUND,
+        # two digits fit only smaller
+        fontsize=6 if sweeps < 10 else 4.5,
+        fontweight="bold",
+        annotation_clip=False,
+        zorder=6,
+    )
+
+
 def _style(ax: Axes) -> None:
     ax.set_facecolor(BACKGROUND)
     for side in ax.spines.values():
@@ -350,17 +457,6 @@ def _style(ax: Axes) -> None:
     ax.tick_params(colors=TEXT_COLOR, labelsize=8)
     ax.grid(color=GRID_COLOR, lw=0.6)
     ax.set_axisbelow(True)
-
-
-def _action_colors(history: SharpnessHistory) -> dict[str, str]:
-    """A colour per autofunction, in the order they first appear."""
-    names = [limit.action for limit in history.limits]
-    names += [run.action for run in history.runs]
-    names += [action for _, action in history.trial_slices]
-    unique = list(dict.fromkeys(names))
-    return {
-        name: ACTION_COLORS[i % len(ACTION_COLORS)] for i, name in enumerate(unique)
-    }
 
 
 class SharpnessChart(QWidget):
@@ -377,12 +473,14 @@ class SharpnessChart(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._history: SharpnessHistory | None = None
+        self._colors: dict[str, str] = {}
         self._targets: list[ChartTarget] = []
         self._auto_limits: tuple[tuple[float, float], tuple[float, float]] | None = None
 
         self._figure = Figure(facecolor=BACKGROUND)
         self._canvas = FigureCanvasQTAgg(self._figure)
         self._canvas.mpl_connect("motion_notify_event", self._on_motion)
+        self._canvas.mpl_connect("resize_event", self._on_resize)
         self._axes = self._figure.add_subplot(111)
 
         chart_page = QWidget()
@@ -437,15 +535,18 @@ class SharpnessChart(QWidget):
         self._history = None
         self._targets = []
 
-    def show_history(self, history: SharpnessHistory) -> None:
+    def show_history(
+        self, history: SharpnessHistory, colors: Mapping[str, str]
+    ) -> None:
         """
-        Draw a history; does nothing if it is the one drawn.
+        Draw a history; does nothing if it is the one drawn, in the same colours.
 
         Args:
             history: The history.
+            colors: The colour of each linked autofunction.
         """
         self._stack.setCurrentIndex(0)
-        if history == self._history:
+        if history == self._history and colors == self._colors:
             return
 
         same_imaging = (
@@ -458,15 +559,30 @@ class SharpnessChart(QWidget):
                 user_limits = current
 
         self._history = history
-        self._axes.clear()
-        self._targets = draw_history(self._axes, history)
-        self._figure.subplots_adjust(left=0.07, right=0.98, top=0.93, bottom=0.14)
-        self._auto_limits = (self._axes.get_xlim(), self._axes.get_ylim())
+        self._colors = dict(colors)
+        self._draw()
 
         if user_limits is not None:
             self._axes.set_xlim(user_limits[0])
             self._axes.set_ylim(user_limits[1])
         self._toolbar.update()
+        self._canvas.draw_idle()
+
+    def _draw(self) -> None:
+        """Draw the history anew, at the current size."""
+        assert self._history is not None
+        self._axes.clear()
+        self._figure.subplots_adjust(left=0.07, right=0.98, top=0.93, bottom=0.14)
+        self._targets = draw_history(self._axes, self._history, self._colors)
+        self._auto_limits = (self._axes.get_xlim(), self._axes.get_ylim())
+
+    def _on_resize(self, _: Event) -> None:
+        """Size the band of run labels to the new height, unless the user zoomed."""
+        if self._history is None or self._auto_limits is None:
+            return
+        if (self._axes.get_xlim(), self._axes.get_ylim()) != self._auto_limits:
+            return
+        self._draw()
         self._canvas.draw_idle()
 
     def tooltip_at(self, x: float, y: float) -> str | None:

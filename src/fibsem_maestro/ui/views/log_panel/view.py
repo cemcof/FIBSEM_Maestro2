@@ -22,8 +22,9 @@ from fibsem_maestro.ui.views.log_panel.image_browser import ImageBrowser
 from fibsem_maestro.ui.views.log_panel.images import find_images
 from fibsem_maestro.ui.views.log_panel.parsing import LEVEL_COLORS, LEVELS, level_value
 from fibsem_maestro.ui.views.log_panel.reader import WORKFLOW_SOURCE, LogReader
-from fibsem_maestro.ui.views.log_panel.sharpness_chart import SharpnessChart
+from fibsem_maestro.ui.views.log_panel.sharpness_chart import ColorBook, SharpnessChart
 from fibsem_maestro.ui.views.log_panel.sharpness_history import (
+    HistoryWorker,
     SharpnessHistoryReader,
     chart_subject,
 )
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from fibsem_maestro.ui.app.run_controller import RunController
     from fibsem_maestro.ui.app.session import WorkflowSession
     from fibsem_maestro.ui.views.log_panel.parsing import LogLine
+    from fibsem_maestro.ui.views.log_panel.sharpness_history import ChartSubject
 
 CURRENT = "current"
 """Slice choice following the slice the workflow as a whole is in."""
@@ -53,6 +55,9 @@ NO_CHART_HINT = (
     "'{source}' has no sharpness to chart. Choose an imaging with a criterion."
 )
 """Shown instead of the chart for a source other than an imaging with a criterion."""
+
+READING_HINT = "Reading logs…"
+"""Shown instead of the chart until the chosen imaging's history is read."""
 
 
 def _bold_label(text: str) -> QLabel:
@@ -90,6 +95,8 @@ class LogPanel(QWidget):
     """
 
     _POLL_INTERVAL_MS = 1000
+    _CHART_CHECK_MS = 100
+    """How often a history being read in the background is checked for."""
 
     def __init__(
         self,
@@ -168,8 +175,16 @@ class LogPanel(QWidget):
         self._image_browser = ImageBrowser(session.workflow_dir)
         self._image_browser.slice_step_requested.connect(self._on_slice_step)
 
-        self._sharpness_reader = SharpnessHistoryReader(self._reader)
+        # the logs are read on the worker's thread, never while polling
+        self._history_worker = HistoryWorker(SharpnessHistoryReader(self._reader))
+        worker = self._history_worker
+        self.destroyed.connect(lambda *_: worker.shutdown())
+        self._chart_subject: ChartSubject | None = None
+        self._colors = ColorBook()
         self._sharpness_chart = SharpnessChart()
+        self._chart_timer = QTimer(self)
+        self._chart_timer.setInterval(self._CHART_CHECK_MS)
+        self._chart_timer.timeout.connect(self._on_chart_check)
 
         self._stack = QStackedWidget()
         self._stack.insertWidget(_LOGS_PAGE, self._log_view)
@@ -189,6 +204,9 @@ class LogPanel(QWidget):
         session.action_renamed.connect(self._on_sources_changed)
         session.workflow_replaced.connect(self._on_workflow_replaced)
         session.workflow_reset.connect(self._on_slices_changed)
+        # slices written anew, or logs moved: what the chart read is out of date
+        session.workflow_reset.connect(self._on_logs_rewritten)
+        session.action_renamed.connect(self._on_logs_rewritten)
         # the chart's direction, unit, limits and linked actions come from the settings
         session.action_settings_changed.connect(self._on_settings_changed)
         run.slice_finished.connect(self._on_slices_changed)
@@ -273,9 +291,14 @@ class LogPanel(QWidget):
     def _on_settings_changed(self, *_: object) -> None:
         self._refresh_chart()
 
+    def _on_logs_rewritten(self, *_: object) -> None:
+        self._history_worker.clear()
+        self._refresh_chart()
+
     def _on_workflow_replaced(self) -> None:
         self._reader.set_workflow_dir(self._session.workflow_dir)
         self._image_browser.set_workflow_dir(self._session.workflow_dir)
+        self._history_worker.clear()
         self._rebuild_sources()
         self._rebuild_slices()
         self._refresh()
@@ -363,15 +386,38 @@ class LogPanel(QWidget):
         self._refresh_chart()
 
     def _refresh_chart(self) -> None:
-        """Chart the chosen imaging's sharpness, if the chart is shown."""
+        """Ask for the chosen imaging's sharpness history, if the chart is shown."""
         if not self.showing_sharpness:
             return
         source = self._source_combo.currentText()
         subject = chart_subject(source, list(self._session.actions))
+        self._chart_subject = subject
         if subject is None:
             self._sharpness_chart.show_hint(NO_CHART_HINT.format(source=source))
             return
-        self._sharpness_chart.show_history(self._sharpness_reader.history(subject))
+
+        self._history_worker.request(subject)
+        shown = self._sharpness_chart.history
+        if shown is None or shown.imaging != subject.imaging:
+            self._sharpness_chart.show_hint(READING_HINT)
+        self._chart_timer.start()
+
+    def _on_chart_check(self) -> None:
+        """Draw a history read in the background, once it is ready."""
+        history = self._history_worker.collect()
+        subject = self._chart_subject
+        if (
+            history is not None
+            and subject is not None
+            and history.imaging == subject.imaging
+            and self.showing_sharpness
+        ):
+            colors = self._colors.colors(
+                subject.imaging, [af.name for af in subject.autofunctions]
+            )
+            self._sharpness_chart.show_history(history, colors)
+        if not self._history_worker.busy:
+            self._chart_timer.stop()
 
     def _refresh_images(self) -> None:
         """List the images of the selected slice and sources, if they are shown."""
