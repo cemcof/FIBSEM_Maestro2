@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from fibsem_maestro.properties.beam_properties import covers
 from fibsem_maestro.settings.form_utils import WidgetType
 from fibsem_maestro.settings.property_names import PropertyNames
 from fibsem_maestro.ui.schema.choices import (
@@ -35,6 +36,8 @@ from fibsem_maestro.ui.schema.validation import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from fibsem_maestro.action.action import Action
     from fibsem_maestro.ui.app.catalogs import MicroscopeCatalogs
     from fibsem_maestro.ui.app.session import WorkflowSession
@@ -156,8 +159,11 @@ class SettingsAudit:
         collected = parent.props_to_collect
         for fi in get_field_infos(PropertyNames):
             available = choices_for(fi, ctx)
+            # a beam property is collected in any of its forms (e.g. stigmator_x
+            # within stigmator); the microscope's have no other forms
+            collects = covers if fi.name != "microscope" else _lists
             for prop in getattr(rule.props_to_propagate, fi.name):
-                if prop not in getattr(collected, fi.name):
+                if not collects(getattr(collected, fi.name), prop):
                     issues.append(
                         AuditIssue(
                             parent,
@@ -180,7 +186,7 @@ class SettingsAudit:
                 # a dependent that does not collect a property drops it from
                 # its next props, so it keeps it for one slice only
                 for dependent in dependents:
-                    if prop not in getattr(dependent.props_to_collect, fi.name):
+                    if not collects(getattr(dependent.props_to_collect, fi.name), prop):
                         issues.append(
                             AuditIssue(
                                 dependent,
@@ -191,6 +197,11 @@ class SettingsAudit:
                             )
                         )
         return issues
+
+
+def _lists(names: Collection[str], name: str) -> bool:
+    """Whether a name is among the names."""
+    return name in names
 
 
 def _walk(

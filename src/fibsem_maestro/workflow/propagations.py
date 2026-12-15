@@ -263,5 +263,6 @@ class Propagations:
                 f"Propagating to '{dependent.name}' for slice {dependent.ctx.props_store.slice}."
             )
             original_props = dependent.read_properties()
-            original_props.patch(props)
+            # in the forms the dependent stores, which are those it collects
+            original_props.apply_patch(props)
             dependent.write_properties(original_props)

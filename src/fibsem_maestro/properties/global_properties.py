@@ -103,6 +103,33 @@ class GlobalProperties(BaseSettings):
         else:
             setattr(inner_props, property_name, value)
 
+    def apply_patch(self, patch: GlobalProperties) -> None:
+        """
+        Write a patch's properties into these, in the forms these store.
+
+        A beam property stored here in another form is written into that form
+        (`BeamProperties.write`): e.g. `stigmator_x` patched into properties
+        storing `stigmator` updates the composite and adds no name, so the
+        stored names stay those the action collects, and the stored forms
+        always agree. Anything else is set as by `set_property`.
+
+        Args:
+            patch: The properties to write; left unchanged.
+        """
+        for beam_type in (None, BeamType.ELECTRON, BeamType.ION):
+            attr = self.get_properties_attr_name(beam_type)
+            source: BeamProperties | MicroscopeProperties | None = getattr(patch, attr)
+            if source is None:
+                continue
+
+            for name in source.get_property_names():
+                value = copy.deepcopy(getattr(source, name))
+                target = getattr(self, attr)
+                if isinstance(target, BeamProperties):
+                    target.write(name, value)
+                else:
+                    self.set_property(name, value, beam_type)
+
     def get_properties_attr_name(self, beam_type: BeamType | None) -> str:
         """
         Map BeamType to the corresponding properties attribute name.
@@ -150,7 +177,14 @@ class GlobalProperties(BaseSettings):
                     f"No properties set on '{attr}'; requested: {', '.join(wanted)}."
                 )
 
-            values = {name: getattr(inner, name, None) for name in wanted}
+            # a beam property may be stored in another form (e.g. a component
+            # within its composite)
+            values = {
+                name: inner.value_of(name)
+                if isinstance(inner, BeamProperties)
+                else getattr(inner, name, None)
+                for name in wanted
+            }
             if missing := [name for name, value in values.items() if value is None]:
                 raise KeyError(f"Properties not set on '{attr}': {', '.join(missing)}.")
 

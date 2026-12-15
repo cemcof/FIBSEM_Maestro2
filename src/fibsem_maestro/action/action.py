@@ -15,6 +15,7 @@ from fibsem_maestro.core.area import RelativeArea
 from fibsem_maestro.core.beam_type import BeamType
 from fibsem_maestro.core.format import ImageFormat
 from fibsem_maestro.logging.logging import with_logging_context
+from fibsem_maestro.properties.beam_properties import covers
 from fibsem_maestro.settings.dynamic_default import unavailable_defaults
 
 if TYPE_CHECKING:
@@ -252,10 +253,14 @@ class Action[TSettings: ActionSettingsLike, TState: ActionState](ABC):
             beam: The beam of the properties; None for the microscope's own.
 
         Returns:
-            The names, in order, missing from the action's properties to collect.
+            The names, in order, missing from the action's properties to
+            collect; collecting a composite collects its components and the
+            other way round (e.g. `stigmator` and `stigmator_x`, `stigmator_y`).
         """
         collected = getattr(self.props_to_collect, _section_of(beam))
-        return [name for name in names if name not in collected]
+        if beam is None:
+            return [name for name in names if name not in collected]
+        return [name for name in names if not covers(collected, name)]
 
     def _default_issues(self) -> list[str]:
         """

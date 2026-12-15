@@ -349,6 +349,22 @@ def test_audit_reports_rule_property_a_dependent_does_not_collect(
     assert audit.issues() == []
 
 
+def test_audit_accepts_a_rule_property_collected_in_another_form(
+    session: WorkflowSession, audit: SettingsAudit, family: tuple[Action, Action]
+) -> None:
+    parent, child = family
+    # the parent's stigmator holds stigmator_x; the child's components make a stigmator
+    parent.settings.properties_to_collect.electron_beam = ["stigmator"]
+    child.settings.properties_to_collect.electron_beam = ["stigmator_x", "stigmator_y"]
+    make_rule(session, parent, ["child"], PropertyNames(electron_beam=["stigmator_x"]))
+    assert audit.issues() == []
+
+    # stigmator_y is not part of the propagated stigmator_x
+    child.settings.properties_to_collect.electron_beam = ["stigmator_y"]
+    (issue,) = audit.issues()
+    assert (issue.action, issue.where) == (child, RULE_WHERE)
+
+
 def test_audit_skips_incomplete_rules(
     session: WorkflowSession, audit: SettingsAudit, family: tuple[Action, Action]
 ) -> None:

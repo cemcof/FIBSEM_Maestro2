@@ -1,7 +1,8 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
-from typing import Annotated
+import dataclasses
+from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import ConfigDict, Field
 
@@ -13,6 +14,50 @@ from fibsem_maestro.core.source_tilt import SourceTilt
 from fibsem_maestro.core.stigmator import Stigmator
 from fibsem_maestro.settings.base_settings import BaseSettings
 from fibsem_maestro.settings.form_utils import FieldUnit
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
+COMPONENTS: dict[str, tuple[str, str]] = {
+    "stigmator": ("stigmator_x", "stigmator_y"),
+    "lens_alignment": ("lens_alignment_x", "lens_alignment_y"),
+}
+"""Beam properties made of two others: the composite's x and y components."""
+
+_COMPOSITE_TYPES: dict[str, type[Stigmator | LensAlignment]] = {
+    "stigmator": Stigmator,
+    "lens_alignment": LensAlignment,
+}
+
+_PART_OF: dict[str, tuple[str, str]] = {
+    component: (composite, axis)
+    for composite, components in COMPONENTS.items()
+    for component, axis in zip(components, ("x", "y"), strict=True)
+}
+"""Each component: its composite, and the composite's attribute it is."""
+
+
+def covers(collected: Collection[str], name: str) -> bool:
+    """
+    Whether collecting some beam properties collects another.
+
+    Collecting a composite collects its components, and collecting both
+    components collects the composite.
+
+    Args:
+        collected: Names of the collected beam properties.
+        name: The property's name.
+
+    Returns:
+        True if `name` or the same values in another form is collected.
+    """
+    if name in collected:
+        return True
+    if name in _PART_OF:
+        return _PART_OF[name][0] in collected
+    if name in COMPONENTS:
+        return all(component in collected for component in COMPONENTS[name])
+    return False
 
 
 class BeamProperties(BaseSettings):
@@ -144,3 +189,61 @@ class BeamProperties(BaseSettings):
         extra = self.model_extra or {}
         names.extend(name for name, value in extra.items() if value is not None)
         return names
+
+    def value_of(self, name: str) -> Any | None:
+        """
+        The value of a property, taken from another form if it is stored only there.
+
+        A component is taken from its stored composite, and a composite is made
+        of its two stored components.
+
+        Args:
+            name: The property's name.
+
+        Returns:
+            The value, or None if it is stored in no form.
+        """
+        if (value := getattr(self, name, None)) is not None:
+            return value
+
+        if name in _PART_OF:
+            composite, axis = _PART_OF[name]
+            stored = getattr(self, composite)
+            return None if stored is None else getattr(stored, axis)
+
+        if name in COMPONENTS:
+            x, y = (getattr(self, component) for component in COMPONENTS[name])
+            if x is not None and y is not None:
+                return _COMPOSITE_TYPES[name](x, y)
+
+        return None
+
+    def write(self, name: str, value: Any) -> None:
+        """
+        Write a property's value into every form of it stored here.
+
+        A component stored only within its composite updates that part of the
+        composite, and a composite updates its stored components; no name is
+        added for a value stored in another form. A property stored in no
+        form is set as it is.
+
+        Args:
+            name: The property's name.
+            value: Its new value.
+        """
+        written = False
+        if name in _PART_OF:
+            composite, axis = _PART_OF[name]
+            if (stored := getattr(self, composite)) is not None:
+                setattr(self, composite, dataclasses.replace(stored, **{axis: value}))
+                written = True
+        elif name in COMPONENTS:
+            for component, part in zip(
+                COMPONENTS[name], (value.x, value.y), strict=True
+            ):
+                if getattr(self, component) is not None:
+                    setattr(self, component, part)
+                    written = True
+
+        if not written or getattr(self, name, None) is not None:
+            setattr(self, name, value)
