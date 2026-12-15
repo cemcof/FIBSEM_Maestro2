@@ -5,8 +5,13 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+import pytest
+from pydantic import Field
+
 from fibsem_maestro.serializer.serializer import Serializer
+from fibsem_maestro.settings.autofunction_settings import AutofunctionSettings
 from fibsem_maestro.settings.base_settings import BaseSettings
+from fibsem_maestro.settings.refocus_settings import RefocusSettings
 
 if TYPE_CHECKING:
     from fibsem_maestro.settings.reactive import ReactiveNode
@@ -157,3 +162,42 @@ def test_from_file_to_file_roundtrip():
         "y": 6,
         "child": {"x": 7, "y": 8},
     }
+
+
+class Leaf(BaseSettings):
+    off_by_default: int | None = None
+    on_by_default: int | None = 3
+
+
+class Tree(BaseSettings):
+    leaf: Leaf = Field(default_factory=Leaf)
+    leaves: list[Leaf] = Field(default_factory=list)
+    off_by_default: int | None = None
+    on_by_default: int | None = 3
+
+
+def test_to_file_writes_a_none_only_where_the_default_is_a_value() -> None:
+    file = Path("tree.yaml")
+    unticked = Leaf(on_by_default=None)
+    tree = Tree(leaf=unticked, leaves=[unticked.model_copy()], on_by_default=None)
+
+    tree.to_file(file, FakeSerializer)
+
+    # a None left out came back as the default value on loading
+    written = FakeSerializer._storage[file]
+    assert written == {
+        "leaf": {"on_by_default": None},
+        "leaves": [{"on_by_default": None}],
+        "on_by_default": None,
+    }
+    assert Tree.from_file(file, FakeSerializer) == tree
+
+
+@pytest.mark.parametrize("settings_cls", [AutofunctionSettings, RefocusSettings])
+def test_unticked_max_edge_sweeps_stays_unticked_after_reloading(
+    tmp_path: Path, settings_cls: type[AutofunctionSettings | RefocusSettings]
+) -> None:
+    file = tmp_path / "settings.yaml"
+    settings_cls(max_edge_sweeps=None).to_file(file)
+
+    assert settings_cls.from_file(file).max_edge_sweeps is None

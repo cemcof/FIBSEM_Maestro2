@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
+from matplotlib.transforms import ScaledTranslation
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QLabel, QStackedWidget, QToolTip, QVBoxLayout, QWidget
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
     from matplotlib.backend_bases import Event
+    from matplotlib.transforms import Transform
 
     from fibsem_maestro.ui.views.log_panel.sharpness_history import (
         AutofunctionRun,
@@ -42,8 +44,14 @@ ACTION_COLORS = ("#4fa3e0", "#e0a030", "#5cc28a", "#e06fb0", "#b0d040", "#40c8d0
 SWEEP_MARKER_SIZE = 11.0
 """Size of the triangle holding a run's number of sweeps, in points."""
 
-LABEL_TOP_GAP = SWEEP_MARKER_SIZE / 2 + 2
+MARKER_DROP = SWEEP_MARKER_SIZE / 2 + 1
+"""How far below the top a run's marker is centred, so it lies inside the chart, in points."""
+
+LABEL_TOP_GAP = SWEEP_MARKER_SIZE + 3
 """How far below the top a run's label starts, clear of its marker, in points."""
+
+REFOCUS_TICK_SIZE = 10.0
+"""Length of a refocus tick along the bottom, in points."""
 
 RUN_LABEL_SIZE = 7.0
 """Font size of a run's label, in points."""
@@ -360,6 +368,8 @@ def draw_history(
                 fontsize=RUN_LABEL_SIZE,
                 clip_on=True,
             )
+        # inside the chart, so they are hidden with their line when it is out of view
+        marker_y = _shifted(ax, started, sharp_end, -MARKER_DROP)
         if run.failure is not None:
             ax.plot(
                 started,
@@ -368,23 +378,25 @@ def draw_history(
                 color=color,
                 ms=7,
                 mew=2,
-                clip_on=False,
+                transform=_offset(ax, -MARKER_DROP),
                 zorder=5,
             )
-            targets.append(ChartTarget(TargetKind.MARKER, started, sharp_end, text))
+            targets.append(ChartTarget(TargetKind.MARKER, started, marker_y, text))
         elif run.sweeps > 1:
             _draw_sweep_count(ax, started, sharp_end, run.sweeps, color)
-            targets.append(ChartTarget(TargetKind.MARKER, started, sharp_end, text))
+            targets.append(ChartTarget(TargetKind.MARKER, started, marker_y, text))
 
+    # standing on the bottom edge, inside the chart
+    tick_lift = REFOCUS_TICK_SIZE / 2
     for slice_index, name in history.refocuses:
         ax.plot(
             slice_index,
             blurred_end,
             "|",
             color=REFOCUS_COLOR,
-            ms=10,
+            ms=REFOCUS_TICK_SIZE,
             mew=1.5,
-            clip_on=False,
+            transform=_offset(ax, tick_lift),
             zorder=5,
         )
 
@@ -392,7 +404,7 @@ def draw_history(
             ChartTarget(
                 TargetKind.MARKER,
                 slice_index,
-                blurred_end,
+                _shifted(ax, slice_index, blurred_end, tick_lift),
                 f"{name} · slice {slice_index}",
             )
         )
@@ -421,23 +433,23 @@ def draw_history(
 
 
 def _draw_sweep_count(
-    ax: Axes, slice_index: int, y: float, sweeps: int, color: str
+    ax: Axes, slice_index: int, top: float, sweeps: int, color: str
 ) -> None:
-    """A triangle at the top of a run's line with the number of its sweeps inside."""
+    """A triangle just below the top of a run's line with the number of its sweeps inside."""
     ax.plot(
         slice_index,
-        y,
+        top,
         "v",
         color=color,
         ms=SWEEP_MARKER_SIZE,
-        clip_on=False,
+        transform=_offset(ax, -MARKER_DROP),
         zorder=5,
     )
     # a downward triangle's area lies above its centre: lift the number into it
     ax.annotate(
         str(sweeps),
-        (slice_index, y),
-        xytext=(0, SWEEP_MARKER_SIZE / 6),
+        (slice_index, top),
+        xytext=(0, -MARKER_DROP + SWEEP_MARKER_SIZE / 6),
         textcoords="offset points",
         ha="center",
         va="center",
@@ -445,9 +457,21 @@ def _draw_sweep_count(
         # two digits fit only smaller
         fontsize=6 if sweeps < 10 else 4.5,
         fontweight="bold",
-        annotation_clip=False,
+        clip_on=True,
         zorder=6,
     )
+
+
+def _offset(ax: Axes, points: float) -> Transform:
+    """The data transform of the axes, shifted vertically by some points (up if positive)."""
+    return ax.transData + ScaledTranslation(0, points / 72.0, ax.figure.dpi_scale_trans)
+
+
+def _shifted(ax: Axes, x: float, y: float, points: float) -> float:
+    """The value a point shifted vertically by some points (up if positive) is at."""
+    display_x, display_y = ax.transData.transform((x, y))
+    shift = points * ax.figure.dpi / 72.0
+    return float(ax.transData.inverted().transform((display_x, display_y + shift))[1])
 
 
 def _style(ax: Axes) -> None:

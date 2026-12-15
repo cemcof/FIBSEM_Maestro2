@@ -5,6 +5,7 @@
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 from gui_testkit.run_logs import RunLogs
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -14,6 +15,8 @@ from fibsem_maestro.criterion.sharpness import Better
 from fibsem_maestro.settings.criterion_settings import CriterionSettings, FrcMetric
 from fibsem_maestro.ui.views.log_panel.sharpness_chart import (
     ACTION_COLORS,
+    FAILURE_COLOR,
+    REFOCUS_COLOR,
     ChartTarget,
     ColorBook,
     TargetKind,
@@ -298,3 +301,25 @@ def test_run_labels_cover_no_frame_and_no_limit(better: Better, height: float) -
     for label in labels:
         _, limit_y = ax.transData.transform((0, 6.0))
         assert not label.y0 <= limit_y <= label.y1
+
+
+def test_run_and_refocus_markers_are_hidden_when_panned_out_of_view() -> None:
+    figure = Figure(figsize=(8, 3), dpi=100)
+    canvas = FigureCanvasAgg(figure)
+    ax = figure.add_subplot(111)
+    # a wide empty margin left of the chart, where hidden markers would show
+    figure.subplots_adjust(left=0.4)
+    runs = (sweeps_run(3), sweeps_run(2, failure="did not converge"))
+    history = chart_history(runs=runs, refocuses=((2, "refocus"),))
+    draw_history(ax, history, COLORS)
+
+    # the runs and the refocus are on slice 2
+    ax.set_xlim(2.5, 3.5)
+    canvas.draw()
+
+    pixels = np.asarray(canvas.buffer_rgba())[:, :, :3].astype(int)
+    left_of_chart = pixels[:, : int(ax.bbox.x0) - 2]
+    for color in (ACTION_COLORS[0], FAILURE_COLOR, REFOCUS_COLOR):
+        rgb = np.array([int(color[i : i + 2], 16) for i in (1, 3, 5)])
+        near = np.abs(left_of_chart - rgb).sum(axis=2) < 30
+        assert not near.any(), color
