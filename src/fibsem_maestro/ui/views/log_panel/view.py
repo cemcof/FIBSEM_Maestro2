@@ -22,6 +22,11 @@ from fibsem_maestro.ui.views.log_panel.image_browser import ImageBrowser
 from fibsem_maestro.ui.views.log_panel.images import find_images
 from fibsem_maestro.ui.views.log_panel.parsing import LEVEL_COLORS, LEVELS, level_value
 from fibsem_maestro.ui.views.log_panel.reader import WORKFLOW_SOURCE, LogReader
+from fibsem_maestro.ui.views.log_panel.sharpness_chart import SharpnessChart
+from fibsem_maestro.ui.views.log_panel.sharpness_history import (
+    SharpnessHistoryReader,
+    chart_subject,
+)
 
 if TYPE_CHECKING:
     from fibsem_maestro.ui.app.run_controller import RunController
@@ -42,6 +47,12 @@ _MODE_BUTTON_STYLE = (
 
 _LOGS_PAGE = 0
 _IMAGES_PAGE = 1
+_SHARPNESS_PAGE = 2
+
+NO_CHART_HINT = (
+    "'{source}' has no sharpness to chart. Choose an imaging with a criterion."
+)
+"""Shown instead of the chart for a source other than an imaging with a criterion."""
 
 
 def _bold_label(text: str) -> QLabel:
@@ -57,10 +68,14 @@ class LogPanel(QWidget):
     Bottom panel showing the per-slice logs or the images of the selected sources.
 
     Controls:
-        - Logs / Images: what the panel shows.
-        - Slice selector: the current slice or any slice found on disk.
+        - Logs / Images / Sharpness: what the panel shows.
+        - Slice selector (logs and images): the current slice or any slice
+          found on disk.
         - Source selector: all sources, one action, or the workflow.
         - Level selector (logs only): minimum log level to display.
+
+    The sharpness chart shows an imaging with a criterion over every slice,
+    with the runs of the autofunctions and refocuses linked to it (see `SharpnessChart`).
 
     Log lines from all selected sources are merged and sorted by timestamp.
     Images are listed by source, and the selected one is shown. A timer polls
@@ -100,12 +115,15 @@ class LogPanel(QWidget):
         self._logs_button.setText("Logs")
         self._images_button = QToolButton()
         self._images_button.setText("Images")
+        self._sharpness_button = QToolButton()
+        self._sharpness_button.setText("Sharpness")
         for page, button in (
             (_LOGS_PAGE, self._logs_button),
             (_IMAGES_PAGE, self._images_button),
+            (_SHARPNESS_PAGE, self._sharpness_button),
         ):
             button.setCheckable(True)
-            button.setFixedWidth(72)
+            button.setFixedWidth(84)
             button.setStyleSheet(_MODE_BUTTON_STYLE)
             self._mode_group.addButton(button, page)
             switch.addWidget(button)
@@ -114,7 +132,8 @@ class LogPanel(QWidget):
         controls.addLayout(switch)
         controls.addSpacing(12)
 
-        controls.addWidget(_bold_label("Slice"))
+        self._slice_label = _bold_label("Slice")
+        controls.addWidget(self._slice_label)
         self._slice_combo = QComboBox()
         self._slice_combo.setMinimumWidth(100)
         self._slice_combo.currentIndexChanged.connect(self._refresh)
@@ -149,9 +168,13 @@ class LogPanel(QWidget):
         self._image_browser = ImageBrowser(session.workflow_dir)
         self._image_browser.slice_step_requested.connect(self._on_slice_step)
 
+        self._sharpness_reader = SharpnessHistoryReader(self._reader)
+        self._sharpness_chart = SharpnessChart()
+
         self._stack = QStackedWidget()
         self._stack.insertWidget(_LOGS_PAGE, self._log_view)
         self._stack.insertWidget(_IMAGES_PAGE, self._image_browser)
+        self._stack.insertWidget(_SHARPNESS_PAGE, self._sharpness_chart)
         layout.addWidget(self._stack)
 
         self._rebuild_sources()
@@ -166,6 +189,8 @@ class LogPanel(QWidget):
         session.action_renamed.connect(self._on_sources_changed)
         session.workflow_replaced.connect(self._on_workflow_replaced)
         session.workflow_reset.connect(self._on_slices_changed)
+        # the chart's direction, unit, limits and linked actions come from the settings
+        session.action_settings_changed.connect(self._on_settings_changed)
         run.slice_finished.connect(self._on_slices_changed)
 
     @property
@@ -187,6 +212,21 @@ class LogPanel(QWidget):
     def images_button(self) -> QToolButton:
         """Shows the images."""
         return self._images_button
+
+    @property
+    def sharpness_button(self) -> QToolButton:
+        """Shows the sharpness chart."""
+        return self._sharpness_button
+
+    @property
+    def sharpness_chart(self) -> SharpnessChart:
+        """The sharpness chart of the chosen imaging."""
+        return self._sharpness_chart
+
+    @property
+    def showing_sharpness(self) -> bool:
+        """Whether the panel shows the sharpness chart."""
+        return self._stack.currentIndex() == _SHARPNESS_PAGE
 
     @property
     def level_combo(self) -> QComboBox:
@@ -220,11 +260,18 @@ class LogPanel(QWidget):
 
     def _on_mode_chosen(self, page: int) -> None:
         self._stack.setCurrentIndex(page)
-        images = page == _IMAGES_PAGE
-        self._level_label.setVisible(not images)
-        self._level_combo.setVisible(not images)
-        if images:
-            self._refresh_images()
+        logs = page == _LOGS_PAGE
+        self._level_label.setVisible(logs)
+        self._level_combo.setVisible(logs)
+        # the chart spans every slice
+        sliced = page != _SHARPNESS_PAGE
+        self._slice_label.setVisible(sliced)
+        self._slice_combo.setVisible(sliced)
+        self._refresh_images()
+        self._refresh_chart()
+
+    def _on_settings_changed(self, *_: object) -> None:
+        self._refresh_chart()
 
     def _on_workflow_replaced(self) -> None:
         self._reader.set_workflow_dir(self._session.workflow_dir)
@@ -285,8 +332,9 @@ class LogPanel(QWidget):
         return level_value(self._level_combo.currentText())
 
     def _refresh(self, *_: object) -> None:
-        """Reload all selected log files from scratch and redisplay, and list the images."""
+        """Reload all selected log files from scratch and redisplay, and refresh the images and the chart."""
         self._refresh_images()
+        self._refresh_chart()
         self._log_view.clear()
         lines = self._reader.read(
             self._selected_slice_index(),
@@ -312,6 +360,18 @@ class LogPanel(QWidget):
             self._append_line(line)
 
         self._refresh_images()
+        self._refresh_chart()
+
+    def _refresh_chart(self) -> None:
+        """Chart the chosen imaging's sharpness, if the chart is shown."""
+        if not self.showing_sharpness:
+            return
+        source = self._source_combo.currentText()
+        subject = chart_subject(source, list(self._session.actions))
+        if subject is None:
+            self._sharpness_chart.show_hint(NO_CHART_HINT.format(source=source))
+            return
+        self._sharpness_chart.show_history(self._sharpness_reader.history(subject))
 
     def _refresh_images(self) -> None:
         """List the images of the selected slice and sources, if they are shown."""
