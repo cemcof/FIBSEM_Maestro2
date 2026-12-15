@@ -15,6 +15,7 @@ from fibsem_maestro.core.frequency import Every, Never
 from fibsem_maestro.core.image import Image8Bit
 from fibsem_maestro.core.point import RelativePoint
 from fibsem_maestro.core.resolution import Resolution
+from fibsem_maestro.core.stage_position import StagePosition
 from fibsem_maestro.drift_correction.drift_calculation_mode import TemplateMatchingDrift
 from fibsem_maestro.drift_correction.drift_correction import DriftCorrectionState
 from fibsem_maestro.logging.image.memory import MemoryImageLogger
@@ -183,6 +184,33 @@ def test_reduced_area_drift_correction_near_frame_edge_measures_no_drift(
     one_pixel = beam.pixel_size
     assert abs(beam.beam_shift.x) < one_pixel
     assert abs(beam.beam_shift.y) < one_pixel
+
+
+def test_drift_correction_corrects_a_stage_drift_at_a_scan_rotation(
+    workflow: Workflow, add_action: Callable[..., Action]
+) -> None:
+    beam = workflow.microscope.electron_beam
+    # it refused to run at any scan rotation but 0
+    beam.scan_rotation = 90.0
+    add_action(
+        "drift_correction",
+        "dc",
+        drift_calculation_mode=TemplateMatchingDriftCorrection(
+            areas=[AREA], correction_margin=60.0
+        ),
+    )
+    for action in workflow.actions:
+        action.prepare()
+
+    # the sample drifts 20 px along the stage's x, which is image y at 90°
+    drift_nm = 20 * beam.pixel_size
+    workflow.microscope.move_stage_position_with_verification(StagePosition(x=drift_nm))
+    workflow.run(last_slice=1)
+
+    # the beam follows the scan: undoing a stage move along x takes a shift along y
+    assert beam.beam_shift.to_tuple() == pytest.approx(
+        (0.0, -drift_nm), abs=2 * beam.pixel_size
+    )
 
 
 def test_template_scans_that_drifted_apart_are_rejected() -> None:

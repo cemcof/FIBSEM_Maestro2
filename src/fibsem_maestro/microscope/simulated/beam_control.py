@@ -253,8 +253,11 @@ class SimulatedBeamControl(BeamControl):
         cos_theta = np.cos(theta)
         stretch = 1.0 / cos_theta if cos_theta > 1e-4 else 1.0
 
-        cx = pos.x - self.beam_shift.x  # stage position and beam shift in x are flipped
-        cy = -pos.y + self.beam_shift.y * stretch
+        # the beam shift follows the scan; the stage is fixed to the chamber,
+        # where a beam shift b moves the view as a stage move of -R(r)·b does
+        shift = self.beam_shift.rotated(self.scan_rotation)
+        cx = pos.x - shift.x
+        cy = -pos.y + shift.y * stretch
 
         X, Y = SimulatedSample.world_grid(
             cx,
@@ -264,6 +267,10 @@ class SimulatedBeamControl(BeamControl):
             self.horizontal_field_width,
             self.vertical_field_width,
         )
+
+        # the scan turns the image's axes clockwise on screen around the view's center
+        if self.scan_rotation != 0.0:
+            X, Y = SimulatedSample.rotate_grid(X, Y, cx, cy, -self.scan_rotation)
 
         # rotate around the center
         if pos.rotation != 0.0:

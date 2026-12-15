@@ -9,6 +9,7 @@ from fibsem_maestro.action.registry import ACTION_REGISTRY
 from fibsem_maestro.action.state import ActionState
 from fibsem_maestro.core.beam_shift import BeamShift
 from fibsem_maestro.core.beam_type import BeamType
+from fibsem_maestro.core.scan_rotation import beam_shift_between_scans
 from fibsem_maestro.post_milling_correction.error import PostMillingCorrectionError
 from fibsem_maestro.properties.beam_properties import BeamProperties
 from fibsem_maestro.properties.global_properties import GlobalProperties
@@ -214,9 +215,10 @@ class PostMillingCorrection(
 
         patches: dict[str, GlobalProperties] = {}
         if y_correction or wd_correction:
+            milling_rotation = self._milling_scan_rotation()
             for target in self._resolve_targets():
                 patches[target.name] = self._corrected_properties(
-                    target, y_correction, wd_correction
+                    target, y_correction, wd_correction, milling_rotation
                 )
 
         # it stores no properties; empty ones also replace any stored by an older version
@@ -264,7 +266,11 @@ class PostMillingCorrection(
         return targets
 
     def _corrected_properties(
-        self, target: Action, y_correction: float, wd_correction: float
+        self,
+        target: Action,
+        y_correction: float,
+        wd_correction: float,
+        milling_rotation: float,
     ) -> GlobalProperties:
         """
         The target's upcoming beam shift and working distance, with the correction added.
@@ -275,8 +281,9 @@ class PostMillingCorrection(
 
         Args:
             target: The corrected action.
-            y_correction: Vertical shift in image coordinates, in nm.
+            y_correction: Vertical shift in the milling's image coordinates, in nm.
             wd_correction: Working-distance change, in nm.
+            milling_rotation: Scan rotation the milling mills at, in degrees.
 
         Returns:
             Only the corrected properties, those of the non-zero corrections,
@@ -299,8 +306,20 @@ class PostMillingCorrection(
         if y_correction:
             if stored.beam_shift is None:
                 raise _not_stored(target, _BEAM_SHIFT, beam)
-            to_beam_shift = self._beam_control_of(beam).image_to_beam_shift
-            delta = BeamShift(0.0, to_beam_shift[1] * y_correction)
+            control = self._beam_control_of(beam)
+
+            # the face recedes along the milling's image y; the target images
+            # with its own scan rotation
+            target_rotation = (
+                stored.scan_rotation
+                if stored.scan_rotation is not None
+                else control.scan_rotation
+            )
+            delta = beam_shift_between_scans(
+                BeamShift(0.0, control.image_to_beam_shift[1] * y_correction),
+                milling_rotation,
+                target_rotation,
+            )
             patch.set_property(_BEAM_SHIFT, stored.beam_shift + delta, beam)
 
         if wd_correction:
@@ -312,9 +331,29 @@ class PostMillingCorrection(
 
         return patch
 
+    def _milling_scan_rotation(self) -> float:
+        """
+        The scan rotation the linked milling mills at, in degrees.
+
+        Its stored one, else its beam's current one; the ion beam's current one
+        if no milling is linked.
+        """
+        try:
+            milling = self._actions.named(self._settings.linked_milling)
+        except KeyError:
+            return self._microscope.ion_beam.scan_rotation
+
+        beam = milling.beam_type or BeamType.ION
+        props = milling.read_properties()
+        stored = getattr(props, props.get_properties_attr_name(beam))
+        if stored is not None and stored.scan_rotation is not None:
+            return stored.scan_rotation
+
+        return self._beam_control_of(beam).scan_rotation
+
     def _beam_control_of(self, beam: BeamType) -> BeamControl:
         """
-        The control of a corrected action's beam, for its image-to-beam-shift factors.
+        The control of a beam, for its image-to-beam-shift factors and scan rotation.
 
         Args:
             beam: The beam.

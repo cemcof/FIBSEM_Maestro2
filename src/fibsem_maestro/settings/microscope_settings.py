@@ -32,11 +32,11 @@ class MicroscopeSettings(BaseSettings):
     )
     beam_shift_to_stage_move_electron: tuple[float, float] = Field(
         default=(-1.0, -1.0),
-        description="Per-axis factor for converting beam shift in the electron beam to stage move.",
+        description="Per-axis factor for converting beam shift in the electron beam to stage move, at scan rotation 0.",
     )
     beam_shift_to_stage_move_ion: tuple[float, float] = Field(
         default=(-1.0, -1.0),
-        description="Per-axis factor for converting beam shift in the ion beam to stage move.",
+        description="Per-axis factor for converting beam shift in the ion beam to stage move, at scan rotation 0.",
     )
 
     # TODO: remove later

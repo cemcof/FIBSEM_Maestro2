@@ -130,11 +130,6 @@ class DriftCorrection(Action[DriftCorrectionSettings, DriftCorrectionState]):
         super().initialize_first_slice()
 
     def _run_step(self) -> StepOutcome:
-        if self._microscope.beam.scan_rotation != 0:
-            raise DriftCorrectionError(
-                "Scan rotation must be zero for drift correction."
-            )
-
         if (reason := self._drift_calc.outdated_setup()) is not None:
             self._ctx.text_logger.warning(
                 f"{reason[:1].upper()}{reason[1:]}; setting up the drift calculation anew."

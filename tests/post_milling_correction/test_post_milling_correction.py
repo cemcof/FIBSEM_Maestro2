@@ -231,6 +231,100 @@ def test_each_target_is_corrected_on_its_own_beam(
     )
 
 
+def _with_rotation(beam: str) -> PropertyNames:
+    return PropertyNames(**{beam: [*CORRECTED, "scan_rotation"]})
+
+
+@pytest.fixture
+def rotated_pair(
+    workflow: Workflow,
+    add_prepared: Callable[..., Action],
+    add_correction: Callable[..., Action],
+) -> Callable[[float, float], BeamShift]:
+    """
+    Prepare a milling and an imaging at the given scan rotations, correct once.
+
+    Returns the beam shift the imaging is corrected by. The microscope is set
+    back to 0° before the correction runs: only the stored rotations count.
+    """
+
+    def correct(milling_rotation: float, imaging_rotation: float) -> BeamShift:
+        microscope = workflow.microscope
+        microscope.ion_beam.scan_rotation = milling_rotation
+        microscope.electron_beam.scan_rotation = imaging_rotation
+        add_prepared(
+            "milling",
+            "milling",
+            beam_type=BeamType.ION,
+            properties_to_collect=_with_rotation("ion_beam"),
+        )
+        imaging = add_prepared(
+            "imaging", "imaging", properties_to_collect=_with_rotation("electron_beam")
+        )
+        microscope.ion_beam.scan_rotation = 0.0
+        microscope.electron_beam.scan_rotation = 0.0
+        correction = add_correction(["imaging"], linked_milling="milling")
+        stored = upcoming(imaging).beam_shift
+        assert stored is not None
+
+        outcome = correction.execute()
+
+        assert isinstance(outcome, Produced)
+        patch = outcome.patches["imaging"].electron_beam
+        assert patch is not None and patch.beam_shift is not None
+        return BeamShift(patch.beam_shift.x - stored.x, patch.beam_shift.y - stored.y)
+
+    return correct
+
+
+# the correction along the milling's image y, as a beam shift of the imaging
+ALONG_Y = IMAGE_TO_BEAM_SHIFT[1] * Y_CORRECTION
+
+
+@pytest.mark.parametrize(
+    ("milling_rotation", "imaging_rotation", "expected"),
+    [
+        # the operator mills up and images with the face moving up
+        (0.0, 0.0, (0.0, ALONG_Y)),
+        (90.0, 90.0, (0.0, ALONG_Y)),
+        # the face moves sideways in an image turned against the milling
+        (0.0, 90.0, (ALONG_Y, 0.0)),
+        (90.0, 0.0, (-ALONG_Y, 0.0)),
+    ],
+    ids=["neither", "both", "only the imaging", "only the milling"],
+)
+def test_correction_follows_the_scan_rotations_of_the_milling_and_the_target(
+    rotated_pair: Callable[[float, float], BeamShift],
+    milling_rotation: float,
+    imaging_rotation: float,
+    expected: tuple[float, float],
+) -> None:
+    delta = rotated_pair(milling_rotation, imaging_rotation)
+
+    assert delta.to_tuple() == pytest.approx(expected)
+
+
+def test_correction_without_stored_rotations_follows_the_beams(
+    workflow: Workflow,
+    add_imaging: Callable[..., Action],
+    add_correction: Callable[..., Action],
+) -> None:
+    imaging = add_imaging("imaging")
+    # no milling linked: the ion beam's rotation stands for the milling's
+    correction = add_correction(["imaging"])
+    stored = upcoming(imaging).beam_shift
+    assert stored is not None
+    workflow.microscope.electron_beam.scan_rotation = -90.0
+
+    outcome = correction.execute()
+
+    assert isinstance(outcome, Produced)
+    patch = outcome.patches["imaging"].electron_beam
+    assert patch is not None and patch.beam_shift is not None
+    expected = stored + BeamShift(-ALONG_Y, 0.0)
+    assert patch.beam_shift.to_tuple() == pytest.approx(expected.to_tuple())
+
+
 def test_action_of_any_type_is_corrected(
     add_prepared: Callable[..., Action],
     add_correction: Callable[..., Action],

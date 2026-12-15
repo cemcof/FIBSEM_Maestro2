@@ -9,6 +9,7 @@ from scipy.spatial import distance  # pyright: ignore[reportMissingTypeStubs]
 
 from fibsem_maestro.core.beam_shift import BeamShift
 from fibsem_maestro.core.beam_type import BeamType
+from fibsem_maestro.core.scan_rotation import stage_move_for_beam_shift
 from fibsem_maestro.core.stage_position import StagePosition
 from fibsem_maestro.microscope.error import MicroscopeError
 from fibsem_maestro.microscope.positioning_outcome import PositioningOutcome
@@ -214,19 +215,15 @@ class Microscope:
         except Exception as e:
             self._txt_log.warning(f"Beam shift error: {e}. Adjusting stage position.")
 
-            beam_shift_to_stage_move = (
+            factors = (
                 self._settings.beam_shift_to_stage_move_electron
                 if beam_type == BeamType.ELECTRON
                 else self._settings.beam_shift_to_stage_move_ion
             )
 
-            stage_move = [
-                new_beam_shift.x * beam_shift_to_stage_move[0],
-                new_beam_shift.y * beam_shift_to_stage_move[1],
-            ]
-            # move stage
+            # the shift is in scan coordinates, the stage moves in the chamber's
             outcome = self.move_stage_position_with_verification(
-                StagePosition(x=stage_move[0], y=stage_move[1])
+                stage_move_for_beam_shift(new_beam_shift, beam.scan_rotation, factors)
             )
             # set beam shift to zero
             beam.beam_shift = BeamShift(0.0, 0.0)
@@ -362,17 +359,22 @@ class Microscope:
         Apply beam properties, handling the beam shift here.
 
         The beam shift is set by the microscope rather than the beam control,
-        since it may fall back to a stage move. `props` is left unchanged.
+        since it may fall back to a stage move. The scan rotation is set first:
+        the beam shift is in its coordinates, and so is the fallback's stage
+        move. `props` is left unchanged.
 
         Args:
             props: The properties to apply.
             beam: The beam to apply them to.
         """
+        if props.scan_rotation is not None:
+            beam.scan_rotation = props.scan_rotation
         if props.beam_shift is not None:
             self.set_beam_shift_with_verification(props.beam_shift, beam)
 
         remaining = props.model_copy(deep=True)
         remaining.beam_shift = None
+        remaining.scan_rotation = None
         beam.set_properties(remaining)
 
     def collect_properties(

@@ -1,6 +1,7 @@
 # Released under GPL-3.0 License.
 # Copyright (c) 2024-2026 CEMCOF
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Self
 
@@ -26,6 +27,20 @@ class BeamShift:
             tuple[float, float]: A tuple containing (x, y) coordinates in nanometers.
         """
         return (self.x, self.y)
+
+    def rotated(self, degrees: float) -> Self:
+        """
+        Return the shift rotated counterclockwise, with x to the right and y up.
+
+        Args:
+            degrees: The angle of rotation, in degrees.
+
+        Returns:
+            The rotated shift, in nanometers.
+        """
+        angle = math.radians(degrees)
+        cos, sin = math.cos(angle), math.sin(angle)
+        return type(self)(x=cos * self.x - sin * self.y, y=sin * self.x + cos * self.y)
 
     def inverted(self) -> Self:
         """

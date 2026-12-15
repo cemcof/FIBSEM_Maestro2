@@ -53,6 +53,13 @@ class BeamProperties(BaseSettings):
         description="Beam shift.",
     )
 
+    # beam shifts, areas and patterns are in scan coordinates: they hold only at
+    # the scan rotation they were set at
+    scan_rotation: Annotated[float | None, FieldUnit(suffix="°")] = Field(
+        default=None,
+        description="Rotation of the scan.",
+    )
+
     # declared before contrast and brightness: properties are applied in field
     # order, and changing the mode can reset the detector's contrast and brightness
     detector_mode: DetectorMode | None = Field(
